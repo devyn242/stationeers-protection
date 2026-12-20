@@ -13,6 +13,13 @@
 7. **Deny notice.** `NetworkMessages.ServerNoticeMessage` exists but has no client handler in this build, so it would do nothing. Instead the plugin sends a `ChatMessage { HumanId = -1, DisplayName = "Server" }` to the one client via `NetworkServer.SendToClient(msg, NetworkChannel.GeneralTraffic, client)`. That is the message the game's own `say` command broadcasts from a dedicated server; on the client it only prints to chat (no human with id -1, and no re-broadcast because the client is not the server).
 8. `InteractExemptTypes` (e.g. `Door`) applies to interactions only. Rename, paint and logic writes use `BlockThingAction`, which ignores it.
 
+## Base zones (`src/BaseZones.cs`)
+- Every `Zones.RefreshSeconds` (main thread, `Plugin.Update`) the plugin walks `GridController.AllStructuresPool`, keeps parts whose class (or a base class) is in `Zones.CountTypes`, resolves their owner with `ResolveOwner`, buckets them into `LinkDistance`-sized grid cells per owner and joins neighbouring cells (union-find). Clusters with `>= MinParts` parts become a zone: their bounding box grown by `Radius`.
+- There is no roof class in this build; roofs and floors are `Wall` pieces. `Cladding : Structure` is not counted by default.
+- `CreateStructureMessage.LocalPosition` and `PlaceCableRunMessage.Origin/End` are `Grid3` in 0.1 m units. `GridController.World.LocalToWorld(g)` gives the world position (the game uses `GridController.World` for every player build).
+- A point inside the actor's own zone (or a zone of someone who shares with them) is never blocked, so two bases whose zones overlap can both keep growing.
+- Known limits: (1) a player with fewer than `MinParts` parts already inside someone's zone can't extend those builds; fix with a `Shares` entry or `TrustedSteamIds`. (2) Parts are counted per owner, so a base built half-and-half by two friends counts each half separately. (3) A new base gets its zone up to `RefreshSeconds` after reaching `MinParts`. (4) Only placing new structures and cable runs is blocked; existing griefer structures are still covered by the ownership rules.
+
 ## Not guarded yet (ideas / TODO)
 - `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `SetTransferTargetMessage`, `AccessChangeFromClient`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
 - Chat command or SSCM integration to share/transfer ownership in-game

@@ -10,6 +10,8 @@ Clients do **not** need the mod - it only runs on the server.
 - Interacting with, welding or deconstructing their structures (`Door` exempt by default)
 - Renaming (labeller), repainting (spray can) and writing logic values (labeller, hash generator, rocket computer) to their items/structures. `InteractExemptTypes` does **not** apply to these, so anyone can open a shared door but not rename, repaint or change its logic settings.
 
+- **Building near someone else's base.** A base is a cluster of at least 20 walls/frames (roofs and floors are wall pieces) owned by one player. Nobody else may build or lay cable-gun runs within 250 m of it. Smaller clusters get no zone, so a griefer can't claim land by dropping a few frames.
+
 Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is already saved in the world file. The plugin also fixes the owner the game records for new structures and cable-gun cable runs (see NOTES.md).
 
 ## Config (`BepInEx/config/com.devyn.stationeers.itemprotection.cfg`, re-read every 60 s)
@@ -24,6 +26,14 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `General.NotifyText` | `That belongs to another player.` | Text of that chat line |
 | `Rules.ClaimOnPickup` | true | Unowned items become owned by whoever first picks them up |
 | `Rules.InteractExemptTypes` | `Door` | Class names anyone may interact with |
+
+| `Zones.Enabled` | true | Base protection zones on/off |
+| `Zones.Radius` | 250 | Metres around a base's outermost parts where only the owner (and their `Shares` friends) may build |
+| `Zones.MinParts` | 20 | Parts one player needs in one cluster for it to count as a base |
+| `Zones.CountTypes` | `Wall,Frame` | Class names that count as building parts |
+| `Zones.LinkDistance` | 10 | Parts about this close belong to the same base |
+| `Zones.RefreshSeconds` | 30 | How often the base list is rebuilt |
+| `Zones.NotifyText` | `You can't build this close to another player's base.` | Deny notice for zone blocks |
 
 Denials are logged as `DENIED ...` (or `[DRY-RUN] would deny ...`) in `BepInEx/LogOutput.log`. Repeated entries for a `Shares` owner are merged (`a:b;a:c` = `a:b,c`).
 

@@ -20,15 +20,17 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.2.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.3.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
         internal static ManualLogSource Log;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer;
-        internal static ConfigEntry<string> TrustedIds, Shares, InteractExemptTypes, NotifyText;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled;
+        internal static ConfigEntry<string> TrustedIds, Shares, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText;
+        internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds;
+        internal static ConfigEntry<int> ZoneMinParts;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
         private static Dictionary<ulong, HashSet<ulong>> _shares = new Dictionary<ulong, HashSet<ulong>>();
@@ -52,6 +54,14 @@ namespace ItemProtection
             ClaimOnPickup = Config.Bind("Rules", "ClaimOnPickup", true, "Unowned items (owner 0) become owned by the first player who picks them up.");
             InteractExemptTypes = Config.Bind("Rules", "InteractExemptTypes", "Door", "Comma-separated class names (incl. base classes) of structures anyone may interact with even if owned.");
 
+            ZonesEnabled = Config.Bind("Zones", "Enabled", true, "Stop players building near someone else's base (see MinParts / Radius).");
+            ZoneRadius = Config.Bind("Zones", "Radius", 250f, "Metres around a base's outermost parts where only the owner (and Shares friends) may build.");
+            ZoneMinParts = Config.Bind("Zones", "MinParts", 20, "Building parts one player needs in one cluster before it counts as a protected base. Stops single-frame land grabs.");
+            ZoneCountTypes = Config.Bind("Zones", "CountTypes", "Wall,Frame", "Class names (incl. base classes) that count as building parts. Roofs and floors are Wall pieces.");
+            ZoneLinkDistance = Config.Bind("Zones", "LinkDistance", 10f, "Parts about this many metres apart (or closer) belong to the same base.");
+            ZoneRefreshSeconds = Config.Bind("Zones", "RefreshSeconds", 30f, "How often the list of protected bases is rebuilt (min 5).");
+            ZoneNotifyText = Config.Bind("Zones", "NotifyText", "You can't build this close to another player's base.", "Deny notice for building in someone else's base zone.");
+
             Config.SettingChanged += (s, e) => Reload();
             Reload();
 
@@ -66,6 +76,7 @@ namespace ItemProtection
         private static string _cfgPath; private static DateTime _cfgStamp; private float _nextPoll;
         private void Update()
         {
+            BaseZones.Tick();
             if (Time.unscaledTime < _nextPoll) return;
             _nextPoll = Time.unscaledTime + 60f;
             try
@@ -96,6 +107,8 @@ namespace ItemProtection
             _exempt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var n in InteractExemptTypes.Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 _exempt.Add(n.Trim());
+
+            BaseZones.Reload();
         }
 
         // ---------------- decision logic ----------------
@@ -136,7 +149,7 @@ namespace ItemProtection
             return 0;
         }
 
-        private static bool Allowed(ulong owner, ulong actor)
+        internal static bool Allowed(ulong owner, ulong actor)
         {
             owner = ResolveOwner(owner);
             if (owner == 0 || owner == actor) return true;
@@ -164,6 +177,8 @@ namespace ItemProtection
             return 0;
         }
 
+        internal static bool IsTrusted(ulong actor) => _trusted.Contains(actor);
+
         private static bool IsExempt(Thing t)
         {
             for (Type ty = t.GetType(); ty != null && ty != typeof(object); ty = ty.BaseType)
@@ -174,7 +189,7 @@ namespace ItemProtection
         private static readonly Dictionary<string, int> _lastLog = new Dictionary<string, int>();
 
         /// <summary>True = block the action.</summary>
-        internal static bool Deny(string what, ulong actor, Thing target, ulong owner)
+        internal static bool Deny(string what, ulong actor, Thing target, ulong owner, string notice = null)
         {
             if (LogDenials.Value)
             {
@@ -189,7 +204,7 @@ namespace ItemProtection
                 }
             }
             if (DenyOnlyLog.Value) return false;
-            Notify(actor);
+            Notify(actor, notice ?? NotifyText.Value);
             return true;
         }
 
@@ -200,9 +215,9 @@ namespace ItemProtection
         /// (HumanId -1, DisplayName "Server") the game's own `say` command broadcasts from a dedicated server;
         /// we just send it to one client. At most one notice per player every 3 s.
         /// </summary>
-        private static void Notify(ulong actor)
+        private static void Notify(ulong actor, string text)
         {
-            if (!NotifyPlayer.Value || actor == 0 || string.IsNullOrEmpty(NotifyText.Value)) return;
+            if (!NotifyPlayer.Value || actor == 0 || string.IsNullOrEmpty(text)) return;
             int now = Environment.TickCount;
             if (_lastNotice.TryGetValue(actor, out var last) && now - last < 3000) return;
             _lastNotice[actor] = now;
@@ -210,7 +225,7 @@ namespace ItemProtection
             {
                 var c = Client.Find(actor);
                 if (c == null) return;
-                NetworkServer.SendToClient(new ChatMessage { HumanId = -1, DisplayName = "Server", ChatText = NotifyText.Value },
+                NetworkServer.SendToClient(new ChatMessage { HumanId = -1, DisplayName = "Server", ChatText = text },
                     NetworkChannel.GeneralTraffic, c);
             }
             catch (Exception ex) { Log.LogWarning("Deny notice failed: " + ex.Message); }

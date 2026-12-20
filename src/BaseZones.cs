@@ -1,0 +1,213 @@
+using System;
+using System.Collections.Generic;
+using Assets.Scripts;
+using Assets.Scripts.GridSystem;
+using Assets.Scripts.Networking;
+using Assets.Scripts.Objects;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ItemProtection
+{
+    /// <summary>
+    /// Base protection zones. A "base" is a cluster of at least Zones.MinParts building parts (Wall, Frame by default;
+    /// roofs and floors are Wall pieces) owned by one player, where parts within about Zones.LinkDistance of each other
+    /// belong to the same cluster. Nobody else may build within Zones.Radius of a base's bounding box.
+    /// The minimum size stops griefers from claiming land with a few scattered frames.
+    /// Zones are rebuilt every Zones.RefreshSeconds from GridController.AllStructuresPool, never per message.
+    /// </summary>
+    internal static class BaseZones
+    {
+        internal struct Zone
+        {
+            public ulong Owner;
+            public Vector3 Min, Max;
+            public int Parts;
+        }
+
+        private static List<Zone> _zones = new List<Zone>();
+        private static float _nextRefresh;
+        private static readonly Dictionary<Type, bool> _countable = new Dictionary<Type, bool>();
+        private static HashSet<string> _countTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        internal static IReadOnlyList<Zone> Zones => _zones;
+
+        internal static void Reload()
+        {
+            _countTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var n in Plugin.ZoneCountTypes.Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                _countTypes.Add(n.Trim());
+            _countable.Clear();
+            _nextRefresh = 0f; // rebuild on the next tick with the new settings
+        }
+
+        /// <summary>Called from Plugin.Update on the main thread.</summary>
+        internal static void Tick()
+        {
+            if (Time.unscaledTime < _nextRefresh) return;
+            _nextRefresh = Time.unscaledTime + Mathf.Max(5f, Plugin.ZoneRefreshSeconds.Value);
+            if (!Plugin.Enabled.Value || !Plugin.ZonesEnabled.Value || !GameManager.RunSimulation)
+            {
+                _zones = new List<Zone>();
+                return;
+            }
+            try { _zones = Build(); }
+            catch (Exception ex) { Plugin.Log.LogWarning("BaseZones refresh failed: " + ex.Message); }
+        }
+
+        private static bool Countable(Structure s)
+        {
+            var t = s.GetType();
+            if (_countable.TryGetValue(t, out var ok)) return ok;
+            ok = false;
+            for (Type ty = t; ty != null && ty != typeof(object); ty = ty.BaseType)
+                if (_countTypes.Contains(ty.Name)) { ok = true; break; }
+            _countable[t] = ok;
+            return ok;
+        }
+
+        private struct CellKey : IEquatable<CellKey>
+        {
+            public ulong Owner; public int X, Y, Z;
+            public bool Equals(CellKey o) => Owner == o.Owner && X == o.X && Y == o.Y && Z == o.Z;
+            public override bool Equals(object obj) => obj is CellKey o && Equals(o);
+            public override int GetHashCode() => (((Owner.GetHashCode() * 397) ^ X) * 397 ^ Y) * 397 ^ Z;
+        }
+
+        private class Cell
+        {
+            public int Parts; public Vector3 Min, Max; public Cell Parent;
+            public Cell Root()
+            {
+                var r = this;
+                while (r.Parent != null) r = r.Parent;
+                for (var c = this; c != r; ) { var next = c.Parent; c.Parent = r; c = next; } // path compression
+                return r;
+            }
+        }
+
+        private static List<Zone> Build()
+        {
+            float link = Mathf.Max(2f, Plugin.ZoneLinkDistance.Value);
+            var cells = new Dictionary<CellKey, Cell>();
+
+            // 1. Bucket every countable, owned part into a grid cell per owner.
+            GridController.AllStructuresPool.ForEach(s =>
+            {
+                if (s == null || !Countable(s)) return;
+                ulong owner = Plugin.ResolveOwner(s.OwnerClientId);
+                if (owner == 0) return;
+                Vector3 p;
+                try { p = s.ThingTransformPosition; } catch { return; }
+                var key = new CellKey { Owner = owner, X = Mathf.FloorToInt(p.x / link), Y = Mathf.FloorToInt(p.y / link), Z = Mathf.FloorToInt(p.z / link) };
+                if (!cells.TryGetValue(key, out var c)) cells[key] = c = new Cell { Min = p, Max = p };
+                c.Parts++;
+                c.Min = Vector3.Min(c.Min, p);
+                c.Max = Vector3.Max(c.Max, p);
+            });
+
+            // 2. Join neighbouring cells of the same owner (union-find).
+            foreach (var kv in cells)
+            {
+                var k = kv.Key;
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (dx == 0 && dy == 0 && dz == 0) continue;
+                    var nk = new CellKey { Owner = k.Owner, X = k.X + dx, Y = k.Y + dy, Z = k.Z + dz };
+                    if (!cells.TryGetValue(nk, out var n)) continue;
+                    Cell a = kv.Value.Root(), b = n.Root();
+                    if (!ReferenceEquals(a, b)) b.Parent = a;
+                }
+            }
+
+            // 3. Sum each cluster and keep the big ones.
+            var sums = new Dictionary<Cell, Zone>();
+            foreach (var kv in cells)
+            {
+                var r = kv.Value.Root();
+                var c = kv.Value;
+                if (sums.TryGetValue(r, out var z))
+                {
+                    z.Parts += c.Parts; z.Min = Vector3.Min(z.Min, c.Min); z.Max = Vector3.Max(z.Max, c.Max);
+                    sums[r] = z;
+                }
+                else sums[r] = new Zone { Owner = kv.Key.Owner, Min = c.Min, Max = c.Max, Parts = c.Parts };
+            }
+
+            var result = new List<Zone>();
+            int min = Math.Max(1, Plugin.ZoneMinParts.Value);
+            foreach (var z in sums.Values) if (z.Parts >= min) result.Add(z);
+
+            if (result.Count != _zones.Count) Plugin.Log.LogInfo("BaseZones: " + result.Count + " protected base(s).");
+            return result;
+        }
+
+        private static float SqrDistanceToBox(Vector3 p, Vector3 min, Vector3 max)
+        {
+            float dx = Mathf.Max(min.x - p.x, 0f, p.x - max.x);
+            float dy = Mathf.Max(min.y - p.y, 0f, p.y - max.y);
+            float dz = Mathf.Max(min.z - p.z, 0f, p.z - max.z);
+            return dx * dx + dy * dy + dz * dz;
+        }
+
+        /// <summary>
+        /// Owner of a foreign base whose zone covers `p`, or 0. A point inside the actor's own zone (or the zone of
+        /// someone who shares with them) is never blocked, so neighbours whose zones overlap can both keep building.
+        /// </summary>
+        internal static ulong ForeignZoneOwner(Vector3 p, ulong actor)
+        {
+            var zones = _zones;
+            if (zones.Count == 0) return 0;
+            float r = Plugin.ZoneRadius.Value;
+            float r2 = r * r;
+            ulong foreign = 0;
+            foreach (var z in zones)
+            {
+                if (SqrDistanceToBox(p, z.Min, z.Max) > r2) continue;
+                if (Plugin.Allowed(z.Owner, actor)) return 0; // own (or shared) zone wins
+                if (foreign == 0) foreign = z.Owner;
+            }
+            return foreign;
+        }
+
+        internal static Vector3 ToWorld(Grid3 g) => GridController.World != null ? GridController.World.LocalToWorld(g) : g.ToVector3();
+
+        /// <summary>True = block building at these points.</summary>
+        internal static bool BlockBuild(string what, long hostId, params Vector3[] points)
+        {
+            if (!Plugin.Enabled.Value || !Plugin.ZonesEnabled.Value || _zones.Count == 0) return false;
+            ulong actor = Plugin.Actor(hostId);
+            if (actor == 0) return !Plugin.FailOpen.Value && Plugin.Deny(what + "(unknown actor)", 0, null, 0);
+            if (Plugin.IsTrusted(actor)) return false;
+            foreach (var p in points)
+            {
+                ulong o = ForeignZoneOwner(p, actor);
+                if (o != 0) return Plugin.Deny(what + "(base zone @" + p.ToString("F0") + ")", actor, null, o, Plugin.ZoneNotifyText.Value);
+            }
+            return false;
+        }
+    }
+
+    // Runs before P_CreateStructure's owner fix; both only read hostId, so order does not matter.
+    [HarmonyPatch(typeof(CreateStructureMessage), nameof(CreateStructureMessage.Process))]
+    internal static class P_CreateStructureZone
+    {
+        static bool Prefix(CreateStructureMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !BaseZones.BlockBuild("Build", hostId, BaseZones.ToWorld(__instance.LocalPosition));
+        }
+    }
+
+    [HarmonyPatch(typeof(PlaceCableRunMessage), nameof(PlaceCableRunMessage.Process))]
+    internal static class P_PlaceCableRunZone
+    {
+        static bool Prefix(PlaceCableRunMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !BaseZones.BlockBuild("CableRun", hostId, BaseZones.ToWorld(__instance.Origin), BaseZones.ToWorld(__instance.End));
+        }
+    }
+}
