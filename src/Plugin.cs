@@ -20,15 +20,15 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.1.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
         internal static ManualLogSource Log;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog;
-        internal static ConfigEntry<string> TrustedIds, Shares, InteractExemptTypes;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer;
+        internal static ConfigEntry<string> TrustedIds, Shares, InteractExemptTypes, NotifyText;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
         private static Dictionary<ulong, HashSet<ulong>> _shares = new Dictionary<ulong, HashSet<ulong>>();
@@ -42,7 +42,9 @@ namespace ItemProtection
             LogDenials = Config.Bind("General", "LogDenials", true, "Log every denied action.");
             FailOpen = Config.Bind("General", "FailOpen", true, "If the acting player can't be identified, allow the action (true) or deny it (false).");
             TrustedIds = Config.Bind("General", "TrustedSteamIds", "", "Comma-separated Steam IDs (admins) that bypass all protection.");
-            Shares = Config.Bind("General", "Shares", "", "Owner->friends allowances. Format: 7656...:7656...,7656...;7656...:7656...  (owner:friend,friend;owner2:friend)");
+            NotifyPlayer = Config.Bind("General", "NotifyPlayer", true, "Send the denied player a private 'Server:' chat line (max one per 3 s). Never sent in DryRun.");
+            NotifyText = Config.Bind("General", "NotifyText", "That belongs to another player.", "Text of the deny notice.");
+            Shares = Config.Bind("General", "Shares","", "Owner->friends allowances. Format: 7656...:7656...,7656...;7656...:7656...  (owner:friend,friend;owner2:friend)");
             ProtectItems = Config.Bind("Rules", "ProtectItems", true, "Block picking up / moving / merging / swapping items owned by someone else.");
             ProtectPlacing = Config.Bind("Rules", "ProtectPlacing", true, "Block putting items into someone else's containers/structures.");
             ProtectStructures = Config.Bind("Rules", "ProtectStructures", true, "Block interacting with / deconstructing / welding / using structures owned by someone else.");
@@ -85,10 +87,10 @@ namespace ItemProtection
             {
                 var parts = entry.Split(':');
                 if (parts.Length != 2 || !ulong.TryParse(parts[0].Trim(), out var owner)) continue;
-                var set = new HashSet<ulong>();
+                // Merge repeated entries for the same owner instead of letting the last one win.
+                if (!_shares.TryGetValue(owner, out var set)) _shares[owner] = set = new HashSet<ulong>();
                 foreach (var f in parts[1].Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
                     if (ulong.TryParse(f, out var fid)) set.Add(fid);
-                _shares[owner] = set;
             }
 
             _exempt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -180,19 +182,47 @@ namespace ItemProtection
                 int now = Environment.TickCount;
                 if (!_lastLog.TryGetValue(key, out var last) || now - last > 2000)
                 {
+                    if (_lastLog.Count > 2000) _lastLog.Clear(); // keep the throttle table bounded on long uptimes
                     _lastLog[key] = now;
                     Log.LogInfo((DenyOnlyLog.Value ? "[DRY-RUN] would deny " : "DENIED ") + what + ": actor=" + actor +
                                 " target=" + (target != null ? target.GetType().Name + "#" + target.ReferenceId : "null") + " owner=" + owner);
                 }
             }
-            return !DenyOnlyLog.Value;
+            if (DenyOnlyLog.Value) return false;
+            Notify(actor);
+            return true;
+        }
+
+        private static readonly Dictionary<ulong, int> _lastNotice = new Dictionary<ulong, int>();
+
+        /// <summary>
+        /// Tell the denied player why, as a "Server:" chat line sent only to them. This is the same ChatMessage
+        /// (HumanId -1, DisplayName "Server") the game's own `say` command broadcasts from a dedicated server;
+        /// we just send it to one client. At most one notice per player every 3 s.
+        /// </summary>
+        private static void Notify(ulong actor)
+        {
+            if (!NotifyPlayer.Value || actor == 0 || string.IsNullOrEmpty(NotifyText.Value)) return;
+            int now = Environment.TickCount;
+            if (_lastNotice.TryGetValue(actor, out var last) && now - last < 3000) return;
+            _lastNotice[actor] = now;
+            try
+            {
+                var c = Client.Find(actor);
+                if (c == null) return;
+                NetworkServer.SendToClient(new ChatMessage { HumanId = -1, DisplayName = "Server", ChatText = NotifyText.Value },
+                    NetworkChannel.GeneralTraffic, c);
+            }
+            catch (Exception ex) { Log.LogWarning("Deny notice failed: " + ex.Message); }
         }
 
         /// <summary>Core check for an action on an item/container. Returns true if the action must be blocked.</summary>
         internal static bool BlockItemAction(string what, long hostId, Thing target, Thing actorHint = null, Thing destination = null)
         {
             if (!Enabled.Value || target == null) return false;
-            ulong actor = Actor(hostId, actorHint, target, destination);
+            // Fallback order matters if SenderPatch ever fails: the destination's holder (e.g. the player taking
+            // the item) is a better guess than the target's holder, which is often the victim.
+            ulong actor = Actor(hostId, actorHint, destination, target);
             if (actor == 0) return !FailOpen.Value && Deny(what + "(unknown actor)", 0, target, 0);
             if (_trusted.Contains(actor)) return false;
 
@@ -209,21 +239,36 @@ namespace ItemProtection
             return false;
         }
 
-        internal static bool BlockStructureAction(string what, long hostId, Thing target, Thing actorHint)
+        internal static bool BlockStructureAction(string what, long hostId, Thing target, Thing actorHint, bool honourExempt = true)
         {
             if (!Enabled.Value || !ProtectStructures.Value || target == null) return false;
             ulong actor = Actor(hostId, actorHint, target);
             if (actor == 0) return !FailOpen.Value && Deny(what + "(unknown actor)", 0, target, 0);
             if (_trusted.Contains(actor)) return false;
-            if (IsExempt(target)) return false;
+            if (honourExempt && IsExempt(target)) return false;
             ulong o = ForeignOwner(target, actor);
             if (o != 0) return Deny(what, actor, target, o);
             return false;
         }
 
+        /// <summary>
+        /// Settings-style change (rename, paint, logic value) on any thing: items go through the item rules,
+        /// everything else through the structure rules. InteractExemptTypes is NOT honoured here: "anyone may
+        /// open my door" should not mean "anyone may rename, repaint or re-lock my door".
+        /// </summary>
+        internal static bool BlockThingAction(string what, long hostId, Thing target)
+        {
+            if (target == null) return false;
+            return target is DynamicThing
+                ? BlockItemAction(what, hostId, target)
+                : BlockStructureAction(what, hostId, target, null, honourExempt: false);
+        }
+
         internal static void MaybeClaim(Thing item, Thing destination, long hostId)
         {
-            if (!Enabled.Value || !ClaimOnPickup.Value || item == null || IsRealOwner(item.OwnerClientId)) return;
+            // ResolveOwner, not IsRealOwner: a legacy owner (Brain ReferenceId) that maps to a real player is still
+            // owned, so a trusted admin or a shared friend moving it must not take ownership away from that player.
+            if (!Enabled.Value || !ClaimOnPickup.Value || item == null || ResolveOwner(item.OwnerClientId) != 0) return;
             Human h = destination as Human ?? destination?.RootParentHuman;
             if (h == null || h.OwnerClientId == 0) return;
             item.OwnerClientId = h.OwnerClientId;
@@ -297,6 +342,80 @@ namespace ItemProtection
         }
     }
 
+    // Same game bug as CreateStructureMessage: CableGun sends ParentBrain.ReferenceId as "CreatorSteamId",
+    // so every cable run placed with the cable gun got a garbage owner.
+    [HarmonyPatch(typeof(PlaceCableRunMessage), nameof(PlaceCableRunMessage.Process))]
+    internal static class P_PlaceCableRun
+    {
+        static void Prefix(PlaceCableRunMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation || !Plugin.Enabled.Value) return;
+            Client c = null;
+            try { c = Client.Find(hostId); } catch { }
+            if (c != null && c.ClientId != 0) __instance.CreatorSteamId = c.ClientId;
+        }
+    }
+
+    // ---- settings-style changes: logic values, rename, paint ----
+    // Only the SetLogic* messages that change state ON THE SERVER are patched. The others
+    // (Writer, BatchWriter, BatchReader, BatchSlotReader, SlotReader, ReagentReader, Mirror, Transmitter,
+    // Processor, Lfo, StepSequencer) start with a RunSimulation check that makes them a no-op on the
+    // server: they are server->client sync messages, so guarding them would do nothing.
+
+    // Labeller and hash generator writing a value to a device ("Setting", "On", ...).
+    [HarmonyPatch(typeof(SetLogicFromClient), nameof(SetLogicFromClient.Process))]
+    internal static class P_SetLogicFromClient
+    {
+        static bool Prefix(SetLogicFromClient __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !Plugin.BlockThingAction("SetLogicFromClient", hostId, Thing.Find<Thing>(__instance.LogicId));
+        }
+    }
+
+    // Rocket motherboard writing a logic value to a device.
+    [HarmonyPatch(typeof(SetLogicValueMessage), nameof(SetLogicValueMessage.Process))]
+    internal static class P_SetLogicValue
+    {
+        static bool Prefix(SetLogicValueMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !Plugin.BlockThingAction("SetLogicValue", hostId, Thing.Find<Thing>(__instance.DeviceReferenceId));
+        }
+    }
+
+    // Not sent by the stock client in this build, but it has no side check, so a modified client could
+    // re-point someone else's logic reader. Only the reader is checked: reading a device changes nothing.
+    [HarmonyPatch(typeof(SetLogicReaderMessage), nameof(SetLogicReaderMessage.Process))]
+    internal static class P_SetLogicReader
+    {
+        static bool Prefix(SetLogicReaderMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !Plugin.BlockThingAction("SetLogicReader", hostId, Thing.Find<Thing>(__instance.LogicReaderId));
+        }
+    }
+
+    [HarmonyPatch(typeof(ThingRenameMessage), nameof(ThingRenameMessage.Process))]
+    internal static class P_Rename
+    {
+        static bool Prefix(ThingRenameMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !Plugin.BlockThingAction("Rename", hostId, Thing.Find<Thing>(__instance.ThingId));
+        }
+    }
+
+    [HarmonyPatch(typeof(ThingColorMessage), nameof(ThingColorMessage.Process))]
+    internal static class P_Color
+    {
+        static bool Prefix(ThingColorMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !Plugin.BlockThingAction("Color", hostId, Thing.Find<Thing>(__instance.ThingId));
+        }
+    }
+
     [HarmonyPatch(typeof(MoveToSlotMessage), nameof(MoveToSlotMessage.Process))]
     internal static class P_MoveToSlot
     {
@@ -327,7 +446,7 @@ namespace ItemProtection
             return true;
         }
         static Thing SlotOccupant(Thing parent, int slot) =>
-            slot >= 0 && slot < parent.Slots.Count ? parent.Slots[slot].Occupant : null;
+            parent.Slots != null && slot >= 0 && slot < parent.Slots.Count ? parent.Slots[slot]?.Get() : null;
     }
 
     [HarmonyPatch(typeof(MoveToWorldMessage), nameof(MoveToWorldMessage.Process))]

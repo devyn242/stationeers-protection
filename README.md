@@ -8,8 +8,9 @@ Clients do **not** need the mod - it only runs on the server.
 - Picking up / moving / swapping / merging / sorting items, taking items out of another player's inventory or body
 - Putting items into someone else's containers
 - Interacting with, welding or deconstructing their structures (`Door` exempt by default)
+- Renaming (labeller), repainting (spray can) and writing logic values (labeller, hash generator, rocket computer) to their items/structures. `InteractExemptTypes` does **not** apply to these, so anyone can open a shared door but not rename, repaint or re-lock it.
 
-Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is already saved in the world file.
+Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is already saved in the world file. The plugin also fixes the owner the game records for new structures and cable-gun cable runs (see NOTES.md).
 
 ## Config (`BepInEx/config/com.devyn.stationeers.itemprotection.cfg`, re-read every 60 s)
 | Key | Default | Meaning |
@@ -19,10 +20,12 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `General.TrustedSteamIds` | empty | Comma list of admin Steam IDs that bypass everything |
 | `General.Shares` | empty | `owner:friend,friend;owner2:friend` |
 | `General.FailOpen` | true | Allow when the acting player can't be identified |
+| `General.NotifyPlayer` | true | Send the denied player a private `Server:` chat line (max one per 3 s; never in DryRun) |
+| `General.NotifyText` | `That belongs to another player.` | Text of that chat line |
 | `Rules.ClaimOnPickup` | true | Unowned items become owned by whoever first picks them up |
 | `Rules.InteractExemptTypes` | `Door` | Class names anyone may interact with |
 
-Denials are logged as `DENIED ...` in `BepInEx/LogOutput.log`.
+Denials are logged as `DENIED ...` (or `[DRY-RUN] would deny ...`) in `BepInEx/LogOutput.log`. Repeated entries for a `Shares` owner are merged (`a:b;a:c` = `a:b,c`).
 
 ## Build
 1. Copy these DLLs from the server (`rocketstation_DedicatedServer_Data/Managed/`) and BepInEx (`BepInEx/core/`) into `lib/`:

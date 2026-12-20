@@ -6,13 +6,17 @@
 3. **Game bug: structure owner is wrong.** `InventoryManager.UsePrimaryComplete` sends `CreatorSteamId = (ulong)ParentBrain.ReferenceId` (e.g. `294`), not a Steam ID. So every player-built structure on an unpatched server has a garbage `OwnerClientId`. Fixes in this plugin:
    - `P_CreateStructure` overwrites `CreatorSteamId` with the verified sender before the game uses it.
    - `ResolveOwner` maps legacy small values back to `Brain.ClientId` via `Thing.Find<Brain>(id)`.
+   - `CableGun` has the same bug (`PlaceCableRunMessage.CreatorSteamId = ParentBrain.ReferenceId`); `P_PlaceCableRun` fixes it the same way.
 4. `Thing.OwnerClientId` is saved in the world (`ThingSaveData.OwnerSteamId`) - no separate persistence needed.
-5. Unowned (`0`) items are open to everyone unless `ClaimOnPickup` is on.
+5. Unowned (`0`) items are open to everyone unless `ClaimOnPickup` is on. A legacy owner that `ResolveOwner` can map to a player counts as owned, so it is never re-claimed by whoever moves it (admin or shared friend).
+6. **Most `SetLogic*Message`s are server->client only.** Their `Process` returns early when `GameManager.RunSimulation` is true, so they do nothing on the server and are not patched. The ones that change server state are `SetLogicFromClient` (labeller, hash generator), `SetLogicValueMessage` (rocket motherboard) and `SetLogicReaderMessage` (no side check; not sent by the stock client, guarded against modified clients). Logic devices are otherwise configured through interactions, which `P_Interaction` already guards.
+7. **Deny notice.** `NetworkMessages.ServerNoticeMessage` exists but has no client handler in this build, so it would do nothing. Instead the plugin sends a `ChatMessage { HumanId = -1, DisplayName = "Server" }` to the one client via `NetworkServer.SendToClient(msg, NetworkChannel.GeneralTraffic, client)`. That is the message the game's own `say` command broadcasts from a dedicated server; on the client it only prints to chat (no human with id -1, and no re-broadcast because the client is not the server).
+8. `InteractExemptTypes` (e.g. `Door`) applies to interactions only. Rename, paint and logic writes use `BlockThingAction`, which ignores it.
 
 ## Not guarded yet (ideas / TODO)
-- `SetLogic*Message`, `ThingRenameMessage`, `ThingColorMessage`, `SetRecipeMessage`, `FabricatorJobMessage`, `SetTransferTargetMessage`, `AccessChangeFromClient`, `DestroyThingRequest`
+- `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `SetTransferTargetMessage`, `AccessChangeFromClient`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
 - Chat command or SSCM integration to share/transfer ownership in-game
-- Telling the player why an action was denied (e.g. via `ServerNoticeMessage`)
+- Handing items over: items keep their owner, so giving someone an item needs a `Shares` entry (or an admin)
 - Respecting creative/authoring tools
 
 ## Gotchas
