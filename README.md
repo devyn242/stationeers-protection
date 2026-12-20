@@ -8,7 +8,7 @@ Clients do **not** need the mod - it only runs on the server.
 - Picking up / moving / swapping / merging / sorting items, taking items out of another player's inventory or body
 - Putting items into someone else's containers
 - Interacting with, welding or deconstructing their structures (`Door` exempt by default)
-- Renaming (labeller), repainting (spray can) and writing logic values (labeller, hash generator, rocket computer) to their items/structures. `InteractExemptTypes` does **not** apply to these, so anyone can open a shared door but not rename, repaint or re-lock it.
+- Renaming (labeller), repainting (spray can) and writing logic values (labeller, hash generator, rocket computer) to their items/structures. `InteractExemptTypes` does **not** apply to these, so anyone can open a shared door but not rename, repaint or change its logic settings.
 
 Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is already saved in the world file. The plugin also fixes the owner the game records for new structures and cable-gun cable runs (see NOTES.md).
 
