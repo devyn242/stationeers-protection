@@ -1,0 +1,421 @@
+using System;
+using System.Collections.Generic;
+using System.Reflection;
+using System.Reflection.Emit;
+using Assets.Scripts;
+using Assets.Scripts.Networking;
+using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Entities;
+using Assets.Scripts.Objects.Items;
+using BepInEx;
+using BepInEx.Configuration;
+using BepInEx.Logging;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ItemProtection
+{
+    /// <summary>
+    /// Server-side per-player ownership protection for Stationeers (SSUI v5 / BepInEx 5).
+    /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
+    /// stores in the save file, so no extra persistence is needed for ownership itself.
+    /// </summary>
+    [BepInPlugin(Guid, "Item Protection", "0.1.0")]
+    public class Plugin : BaseUnityPlugin
+    {
+        public const string Guid = "com.devyn.stationeers.itemprotection";
+        internal static ManualLogSource Log;
+
+        internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog;
+        internal static ConfigEntry<string> TrustedIds, Shares, InteractExemptTypes;
+
+        private static HashSet<ulong> _trusted = new HashSet<ulong>();
+        private static Dictionary<ulong, HashSet<ulong>> _shares = new Dictionary<ulong, HashSet<ulong>>();
+        private static HashSet<string> _exempt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        private void Awake()
+        {
+            Log = Logger;
+            Enabled = Config.Bind("General", "Enabled", true, "Master switch.");
+            DenyOnlyLog = Config.Bind("General", "DryRun", false, "If true, only log what WOULD be denied; block nothing.");
+            LogDenials = Config.Bind("General", "LogDenials", true, "Log every denied action.");
+            FailOpen = Config.Bind("General", "FailOpen", true, "If the acting player can't be identified, allow the action (true) or deny it (false).");
+            TrustedIds = Config.Bind("General", "TrustedSteamIds", "", "Comma-separated Steam IDs (admins) that bypass all protection.");
+            Shares = Config.Bind("General", "Shares", "", "Owner->friends allowances. Format: 7656...:7656...,7656...;7656...:7656...  (owner:friend,friend;owner2:friend)");
+            ProtectItems = Config.Bind("Rules", "ProtectItems", true, "Block picking up / moving / merging / swapping items owned by someone else.");
+            ProtectPlacing = Config.Bind("Rules", "ProtectPlacing", true, "Block putting items into someone else's containers/structures.");
+            ProtectStructures = Config.Bind("Rules", "ProtectStructures", true, "Block interacting with / deconstructing / welding / using structures owned by someone else.");
+            ProtectHumanInventories = Config.Bind("Rules", "ProtectHumanInventories", true, "Block taking items out of another player's inventory/body.");
+            ClaimOnPickup = Config.Bind("Rules", "ClaimOnPickup", true, "Unowned items (owner 0) become owned by the first player who picks them up.");
+            InteractExemptTypes = Config.Bind("Rules", "InteractExemptTypes", "Door", "Comma-separated class names (incl. base classes) of structures anyone may interact with even if owned.");
+
+            Config.SettingChanged += (s, e) => Reload();
+            Reload();
+
+            var h = new Harmony(Guid);
+            h.PatchAll(typeof(Plugin).Assembly);
+            // Reload config when the file is edited on disk.
+            _cfgPath = Config.ConfigFilePath;
+            try { _cfgStamp = System.IO.File.GetLastWriteTimeUtc(_cfgPath); } catch { }
+            Log.LogInfo("ItemProtection loaded. Enabled=" + Enabled.Value + " DryRun=" + DenyOnlyLog.Value);
+        }
+
+        private static string _cfgPath; private static DateTime _cfgStamp; private float _nextPoll;
+        private void Update()
+        {
+            if (Time.unscaledTime < _nextPoll) return;
+            _nextPoll = Time.unscaledTime + 60f;
+            try
+            {
+                var t = System.IO.File.GetLastWriteTimeUtc(_cfgPath);
+                if (t != _cfgStamp) { _cfgStamp = t; Config.Reload(); Reload(); Log.LogInfo("Config reloaded. Enabled=" + Enabled.Value + " DryRun=" + DenyOnlyLog.Value); }
+            }
+            catch { }
+        }
+
+        internal static void Reload()
+        {
+            _trusted = new HashSet<ulong>();
+            foreach (var t in TrustedIds.Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                if (ulong.TryParse(t, out var id)) _trusted.Add(id);
+
+            _shares = new Dictionary<ulong, HashSet<ulong>>();
+            foreach (var entry in Shares.Value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = entry.Split(':');
+                if (parts.Length != 2 || !ulong.TryParse(parts[0].Trim(), out var owner)) continue;
+                var set = new HashSet<ulong>();
+                foreach (var f in parts[1].Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                    if (ulong.TryParse(f, out var fid)) set.Add(fid);
+                _shares[owner] = set;
+            }
+
+            _exempt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var n in InteractExemptTypes.Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                _exempt.Add(n.Trim());
+        }
+
+        // ---------------- decision logic ----------------
+
+        /// <summary>Steam ID of the player who sent the message currently being processed, or 0 if unknown.</summary>
+        internal static ulong Actor(long hostId, params Thing[] hints)
+        {
+            Client c = null;
+            try { c = Client.Find(hostId); } catch { }
+            if (c != null && c.ClientId != 0) return c.ClientId;
+            foreach (var t in hints)
+            {
+                if (t == null) continue;
+                Human h = t as Human ?? t.RootParentHuman;
+                if (h != null && h.OwnerClientId != 0) return h.OwnerClientId;
+            }
+            return 0;
+        }
+
+        // Real Steam64 IDs start at 76561197960265728. Smaller values (e.g. legacy/local ids like 294 in old saves)
+        // are not players, so treat them as "unowned".
+        internal const ulong MinSteamId = 76561197960265728UL;
+        internal static bool IsRealOwner(ulong id) => id >= MinSteamId;
+
+        /// <summary>
+        /// The game's build code stores the builder's Brain ReferenceId (e.g. 294) as owner instead of the Steam ID.
+        /// Map such legacy values back to the real Steam ID via the Brain thing; returns 0 if it can't be resolved.
+        /// </summary>
+        internal static ulong ResolveOwner(ulong owner)
+        {
+            if (owner == 0 || IsRealOwner(owner)) return owner;
+            try
+            {
+                var brain = Thing.Find<Brain>((long)owner);
+                if (brain != null && IsRealOwner(brain.ClientId)) return brain.ClientId;
+            }
+            catch { }
+            return 0;
+        }
+
+        private static bool Allowed(ulong owner, ulong actor)
+        {
+            owner = ResolveOwner(owner);
+            if (owner == 0 || owner == actor) return true;
+            if (_shares.TryGetValue(owner, out var set) && set.Contains(actor)) return true;
+            return false;
+        }
+
+        /// <summary>Returns the foreign owner blocking `actor` from touching `t` (checking containing parents too), or 0.</summary>
+        internal static ulong ForeignOwner(Thing t, ulong actor)
+        {
+            int guard = 0;
+            Thing cur = t;
+            while (cur != null && guard++ < 16)
+            {
+                if (cur is Human)
+                {
+                    if (!ProtectHumanInventories.Value || ReferenceEquals(cur, t)) break;
+                    if (!Allowed(cur.OwnerClientId, actor)) return cur.OwnerClientId;
+                    break;
+                }
+                if (!Allowed(cur.OwnerClientId, actor)) return ResolveOwner(cur.OwnerClientId);
+                var dt = cur as DynamicThing;
+                cur = dt?.ParentSlot?.Parent;
+            }
+            return 0;
+        }
+
+        private static bool IsExempt(Thing t)
+        {
+            for (Type ty = t.GetType(); ty != null && ty != typeof(object); ty = ty.BaseType)
+                if (_exempt.Contains(ty.Name)) return true;
+            return false;
+        }
+
+        private static readonly Dictionary<string, int> _lastLog = new Dictionary<string, int>();
+
+        /// <summary>True = block the action.</summary>
+        internal static bool Deny(string what, ulong actor, Thing target, ulong owner)
+        {
+            if (LogDenials.Value)
+            {
+                string key = what + actor + (target != null ? target.ReferenceId : 0);
+                int now = Environment.TickCount;
+                if (!_lastLog.TryGetValue(key, out var last) || now - last > 2000)
+                {
+                    _lastLog[key] = now;
+                    Log.LogInfo((DenyOnlyLog.Value ? "[DRY-RUN] would deny " : "DENIED ") + what + ": actor=" + actor +
+                                " target=" + (target != null ? target.GetType().Name + "#" + target.ReferenceId : "null") + " owner=" + owner);
+                }
+            }
+            return !DenyOnlyLog.Value;
+        }
+
+        /// <summary>Core check for an action on an item/container. Returns true if the action must be blocked.</summary>
+        internal static bool BlockItemAction(string what, long hostId, Thing target, Thing actorHint = null, Thing destination = null)
+        {
+            if (!Enabled.Value || target == null) return false;
+            ulong actor = Actor(hostId, actorHint, target, destination);
+            if (actor == 0) return !FailOpen.Value && Deny(what + "(unknown actor)", 0, target, 0);
+            if (_trusted.Contains(actor)) return false;
+
+            if (ProtectItems.Value)
+            {
+                ulong o = ForeignOwner(target, actor);
+                if (o != 0) return Deny(what, actor, target, o);
+            }
+            if (ProtectPlacing.Value && destination != null)
+            {
+                ulong o = ForeignOwner(destination, actor);
+                if (o != 0) return Deny(what + "(place)", actor, destination, o);
+            }
+            return false;
+        }
+
+        internal static bool BlockStructureAction(string what, long hostId, Thing target, Thing actorHint)
+        {
+            if (!Enabled.Value || !ProtectStructures.Value || target == null) return false;
+            ulong actor = Actor(hostId, actorHint, target);
+            if (actor == 0) return !FailOpen.Value && Deny(what + "(unknown actor)", 0, target, 0);
+            if (_trusted.Contains(actor)) return false;
+            if (IsExempt(target)) return false;
+            ulong o = ForeignOwner(target, actor);
+            if (o != 0) return Deny(what, actor, target, o);
+            return false;
+        }
+
+        internal static void MaybeClaim(Thing item, Thing destination, long hostId)
+        {
+            if (!Enabled.Value || !ClaimOnPickup.Value || item == null || IsRealOwner(item.OwnerClientId)) return;
+            Human h = destination as Human ?? destination?.RootParentHuman;
+            if (h == null || h.OwnerClientId == 0) return;
+            item.OwnerClientId = h.OwnerClientId;
+        }
+    }
+
+    // Poll-based config reloader (avoids depending on FileSystemWatcher behaviour under Unity mono).
+    internal class FileSystemWatcherShim
+    {
+        public FileSystemWatcherShim(string path, Action onChange)
+        {
+            try
+            {
+                var w = new System.IO.FileSystemWatcher(System.IO.Path.GetDirectoryName(path), System.IO.Path.GetFileName(path));
+                w.NotifyFilter = System.IO.NotifyFilters.LastWrite;
+                w.Changed += (s, e) => { try { onChange(); } catch { } };
+                w.EnableRaisingEvents = true;
+                GC.KeepAlive(w);
+                _w = w;
+            }
+            catch (Exception ex) { Plugin.Log.LogWarning("Config watcher unavailable: " + ex.Message); }
+        }
+        private readonly System.IO.FileSystemWatcher _w;
+    }
+
+    // ---------------- identify the sender of each network message ----------------
+    // NetworkManager.ReceiveEvents passes the static _hostId (always -1 on a server) to every
+    // message's Process(hostId). Swap that argument for the sender's RakNet GUID (local #3) so
+    // Client.Find(hostId) resolves the real sending player.
+    [HarmonyPatch]
+    internal static class SenderPatch
+    {
+        static MethodBase TargetMethod() => AccessTools.Method(typeof(NetworkManager), "ReceiveEvents");
+
+        static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instrs)
+        {
+            var list = new List<CodeInstruction>(instrs);
+            var hostField = AccessTools.Field(typeof(NetworkManager), "_hostId");
+            var handle = AccessTools.Method(typeof(NetworkManager), "HandleGeneralTraffic");
+            int replaced = 0;
+            for (int i = 2; i < list.Count; i++)
+            {
+                if (list[i].Calls(handle) && list[i - 2].LoadsField(hostField) && list[i - 1].opcode == OpCodes.Ldloc_2)
+                {
+                    // keep labels of the original instruction
+                    var repl = new CodeInstruction(OpCodes.Ldloc_3);
+                    repl.labels.AddRange(list[i - 2].labels);
+                    list[i - 2] = repl;
+                    replaced++;
+                }
+            }
+            if (replaced == 1) Plugin.Log.LogInfo("SenderPatch: hostId now carries the sender connection id.");
+            else Plugin.Log.LogError("SenderPatch: expected 1 call site, patched " + replaced + ". Falling back to content-derived actor.");
+            return list;
+        }
+    }
+
+    // ---------------- message guards ----------------
+
+    // The client sends its Brain.ReferenceId as "CreatorSteamId", which becomes the structure's owner.
+    // Replace it with the verified Steam ID of the connection that actually sent the message.
+    [HarmonyPatch(typeof(CreateStructureMessage), nameof(CreateStructureMessage.Process))]
+    internal static class P_CreateStructure
+    {
+        static void Prefix(CreateStructureMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation || !Plugin.Enabled.Value) return;
+            Client c = null;
+            try { c = Client.Find(hostId); } catch { }
+            if (c != null && c.ClientId != 0) __instance.CreatorSteamId = c.ClientId;
+        }
+    }
+
+    [HarmonyPatch(typeof(MoveToSlotMessage), nameof(MoveToSlotMessage.Process))]
+    internal static class P_MoveToSlot
+    {
+        static bool Prefix(MoveToSlotMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true; // clients never filter
+            var child = Thing.Find<DynamicThing>(__instance.ChildId);
+            var parent = Thing.Find<Thing>(__instance.ParentId);
+            if (child == null || parent == null || child is Human) return true;
+            if (Plugin.BlockItemAction("MoveToSlot", hostId, child, null, parent)) return false;
+            Plugin.MaybeClaim(child, parent, hostId);
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(SwapSlotsMessage), nameof(SwapSlotsMessage.Process))]
+    internal static class P_SwapSlots
+    {
+        static bool Prefix(SwapSlotsMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var p1 = Thing.Find<Thing>(__instance.ThingId1);
+            var p2 = Thing.Find<Thing>(__instance.ThingId2);
+            if (p1 == null || p2 == null) return true;
+            Thing i1 = SlotOccupant(p1, __instance.SlotId1), i2 = SlotOccupant(p2, __instance.SlotId2);
+            if (i1 != null && Plugin.BlockItemAction("SwapSlots", hostId, i1, null, p2)) return false;
+            if (i2 != null && Plugin.BlockItemAction("SwapSlots", hostId, i2, null, p1)) return false;
+            return true;
+        }
+        static Thing SlotOccupant(Thing parent, int slot) =>
+            slot >= 0 && slot < parent.Slots.Count ? parent.Slots[slot].Occupant : null;
+    }
+
+    [HarmonyPatch(typeof(MoveToWorldMessage), nameof(MoveToWorldMessage.Process))]
+    internal static class P_MoveToWorld
+    {
+        static bool Prefix(MoveToWorldMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var child = Thing.Find<DynamicThing>(__instance.ChildId);
+            if (child == null || child is Human) return true;
+            return !Plugin.BlockItemAction("MoveToWorld", hostId, child);
+        }
+    }
+
+    [HarmonyPatch(typeof(MergeStackablesMessage), nameof(MergeStackablesMessage.Process))]
+    internal static class P_Merge
+    {
+        static bool Prefix(MergeStackablesMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var parent = Thing.Find<Thing>(__instance.ParentItemId);
+            var child = Thing.Find<Thing>(__instance.ChildItemId);
+            if (child != null && Plugin.BlockItemAction("Merge", hostId, child, null, parent)) return false;
+            if (parent != null && Plugin.BlockItemAction("Merge", hostId, parent, child)) return false;
+            return true;
+        }
+    }
+
+    [HarmonyPatch(typeof(UseStackableMessage), nameof(UseStackableMessage.Process))]
+    internal static class P_UseStackable
+    {
+        static bool Prefix(UseStackableMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var t = Thing.Find<Thing>(__instance.ReferenceId);
+            return !Plugin.BlockItemAction("UseStackable", hostId, t);
+        }
+    }
+
+    [HarmonyPatch(typeof(SortContentsMessage), nameof(SortContentsMessage.Process))]
+    internal static class P_Sort
+    {
+        static bool Prefix(SortContentsMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var t = Thing.Find<Thing>(__instance.ThingId1);
+            return !Plugin.BlockStructureAction("SortContents", hostId, t, null);
+        }
+    }
+
+    [HarmonyPatch(typeof(InteractionMessage), nameof(InteractionMessage.Process))]
+    internal static class P_Interaction
+    {
+        static bool Prefix(InteractionMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var dest = Thing.Find<Thing>(__instance.InteractWith ? __instance.DestinationId : __instance.SourceId);
+            var src = Thing.Find<Thing>(__instance.SourceId);
+            if (dest == null) return true;
+            // When InteractWith: Source is the acting human (or its held item) and Destination is the target.
+            return !Plugin.BlockStructureAction("Interact", hostId, dest, __instance.InteractWith ? src : null);
+        }
+    }
+
+    [HarmonyPatch(typeof(RequestInteractionToServer), nameof(RequestInteractionToServer.Process))]
+    internal static class P_RequestInteraction
+    {
+        static bool Prefix(RequestInteractionToServer __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var t = Thing.Find<Thing>(__instance.InteractThingId);
+            return !Plugin.BlockStructureAction("RequestInteraction", hostId, t, null);
+        }
+    }
+
+    [HarmonyPatch(typeof(AttackWithMessage), nameof(AttackWithMessage.Process))]
+    internal static class P_Attack
+    {
+        static bool Prefix(AttackWithMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            var attacker = Thing.Find(__instance.AttackParentId);
+            var target = Thing.Find(__instance.TargetId);
+            if (target == null || target is Human) return true;
+            // Structures: deconstruct/weld/etc. Items: tools used on someone else's items.
+            if (target is DynamicThing)
+                return !Plugin.BlockItemAction("AttackWith", hostId, target, attacker);
+            return !Plugin.BlockStructureAction("AttackWith", hostId, target, attacker);
+        }
+    }
+}

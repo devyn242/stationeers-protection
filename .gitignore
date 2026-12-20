@@ -1,0 +1,16 @@
+# Game / BepInEx DLLs are copyrighted - never commit them
+lib/*
+!lib/.gitkeep
+bin/
+obj/
+out/
+*.dll
+*.user
+.vs/
+# Never commit credentials
+*.key
+claude_*
+.ssh*/
+
+# Local-only notes
+CLAUDE.local.md
