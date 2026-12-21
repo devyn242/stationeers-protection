@@ -332,6 +332,9 @@ namespace ItemProtection
             // ResolveOwner, not IsRealOwner: a legacy owner (Brain ReferenceId) that maps to a real player is still
             // owned, so a trusted admin or a shared friend moving it must not take ownership away from that player.
             if (!Enabled.Value || !ClaimOnPickup.Value || item == null || ResolveOwner(item.OwnerClientId) != 0) return;
+            // Never claim creatures (chickens etc. are pick-up-able Entities): the game's Entity.GetClientEntity(steamId)
+            // finds a player's own entity by OwnerClientId (days-lived display), and a claimed chicken could match first.
+            if (item is Entity) return;
             Human h = destination as Human ?? destination?.RootParentHuman;
             if (h == null || h.OwnerClientId == 0) return;
             item.OwnerClientId = h.OwnerClientId;
