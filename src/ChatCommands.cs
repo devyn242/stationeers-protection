@@ -15,6 +15,8 @@ namespace ItemProtection
     ///   /addfriend [name]            add the player you look at, or an online player by name
     ///   /removefriend [name|#|id]    remove the player you look at, or by name / list number / Steam ID
     ///   /unclaim [confirm]           release the whole connected building you look at (two steps)
+    ///   /owner                       who owns the structure you look at
+    ///   /base                        size and protection of the building you look at (or the zone you stand in)
     ///
     /// The client sends chat text as-is (it does not treat "/" specially), so the server sees these as a normal
     /// ChatMessage. P_ChatCommands handles ours and drops them, so other players never see the command.
@@ -41,7 +43,8 @@ namespace ItemProtection
             if (parts.Length == 0) return false;
             string cmd = parts[0].ToLowerInvariant();
             string arg = parts.Length > 1 ? parts[1].Trim() : "";
-            if (cmd != "friends" && cmd != "addfriend" && cmd != "removefriend" && cmd != "unclaim") return false;
+            if (cmd != "friends" && cmd != "addfriend" && cmd != "removefriend" && cmd != "unclaim"
+                && cmd != "owner" && cmd != "base") return false;
 
             Client c = null;
             try { c = Client.Find(hostId); } catch { }
@@ -58,6 +61,8 @@ namespace ItemProtection
                     case "addfriend": AddFriend(c, arg); break;
                     case "removefriend": RemoveFriend(c, arg); break;
                     case "unclaim": Unclaim(c, arg); break;
+                    case "owner": Owner(c); break;
+                    case "base": Base(c); break;
                 }
             }
             catch (Exception ex)
@@ -247,6 +252,85 @@ namespace ItemProtection
                 if (score < bestScore) { bestScore = score; best = s; }
             });
             return best;
+        }
+
+        // ---------------- owner / base ----------------
+
+        private static string ThingName(Thing t)
+        {
+            string n = null;
+            try { n = t.DisplayName; } catch { }
+            return string.IsNullOrEmpty(n) ? t.GetType().Name : n;
+        }
+
+        /// <summary>"you", "your friend X", "X (a friend of yours)"... from the asker's point of view.</summary>
+        private static string Whose(Client c, ulong owner)
+        {
+            if (owner == c.ClientId) return "you";
+            string n = NameOf(owner);
+            bool canUse = Plugin.Allowed(owner, c.ClientId);  // owner shares with the asker
+            bool mine = Plugin.Allowed(c.ClientId, owner);    // asker shares with the owner
+            if (canUse && mine) return n + " (you are friends)";
+            if (canUse) return n + " (they added you as a friend, so you can use it)";
+            if (mine) return n + " (your friend; you are not on their list)";
+            return n;
+        }
+
+        private static void Owner(Client c)
+        {
+            var t = LookedAtStructure(HumanOf(c));
+            if (t == null) { Plugin.Tell(c, "Look at a structure (within about 10 m) and try again."); return; }
+            ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
+            Plugin.Tell(c, owner == 0 ? "This " + ThingName(t) + " is not claimed by anyone."
+                                      : "This " + ThingName(t) + " belongs to " + Whose(c, owner) + ".");
+        }
+
+        private static void Base(Client c)
+        {
+            if (!Plugin.ZonesEnabled.Value) { Plugin.Tell(c, "Base protection zones are switched off on this server."); return; }
+            int min = Math.Max(1, Plugin.ZoneMinParts.Value);
+            int radius = Mathf.RoundToInt(Plugin.ZoneRadius.Value);
+            var me = HumanOf(c);
+            var t = LookedAtStructure(me);
+
+            if (t != null)
+            {
+                ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
+                if (owner == 0) { Plugin.Tell(c, "This " + ThingName(t) + " is not claimed by anyone, so it is not part of a base."); return; }
+                Vector3 p;
+                try { p = t.ThingTransformPosition; } catch { p = Vector3.zero; }
+                if (!BaseZones.FindCluster(owner, p, out var z))
+                {
+                    Plugin.Tell(c, "This " + ThingName(t) + " belongs to " + Whose(c, owner) + ", but it has no walls or frames nearby yet. " +
+                                   "A base needs " + min + " walls/frames/roofs together to be protected (counts refresh every " +
+                                   Mathf.RoundToInt(Plugin.ZoneRefreshSeconds.Value) + " s).");
+                    return;
+                }
+                string who = owner == c.ClientId ? "Your" : NameOf(owner) + "'s";
+                if (z.Parts >= min)
+                    Plugin.Tell(c, who + " base: " + z.Parts + " walls/frames/roofs. Protected: only the owner and their friends can build within " + radius + " m of it.");
+                else
+                    Plugin.Tell(c, who + " building: " + z.Parts + " of " + min + " walls/frames/roofs. Not protected yet; " + (min - z.Parts) + " more to go.");
+                return;
+            }
+
+            // Not looking at anything: report the zone the player is standing in.
+            if (me == null) { Plugin.Tell(c, "Look at a building and try again."); return; }
+            Vector3 pos = me.Position;
+            ulong foreign = BaseZones.ForeignZoneOwner(pos, c.ClientId);
+            if (foreign != 0) { Plugin.Tell(c, "You are inside " + NameOf(foreign) + "'s base zone: you can't build here."); return; }
+            foreach (var zone in BaseZones.Zones)
+            {
+                float r = Plugin.ZoneRadius.Value;
+                Vector3 q = Vector3.Max(zone.Min, Vector3.Min(zone.Max, pos)); // nearest point of the base's box
+                if ((q - pos).sqrMagnitude <= r * r)
+                {
+                    Plugin.Tell(c, "You are inside " + (zone.Owner == c.ClientId ? "your own" : NameOf(zone.Owner) + "'s") +
+                                   " base zone, and you can build here.");
+                    return;
+                }
+            }
+            Plugin.Tell(c, "You are not in anyone's base zone: you can build here. Look at a building and type /base to see its size.");
         }
 
         // ---------------- unclaim ----------------

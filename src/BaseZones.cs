@@ -26,6 +26,7 @@ namespace ItemProtection
         }
 
         private static List<Zone> _zones = new List<Zone>();
+        private static List<Zone> _clusters = new List<Zone>(); // every cluster, protected or not (for /base)
         private static float _nextRefresh;
         private static string _lastStat;
         private static readonly Dictionary<Type, bool> _countable = new Dictionary<Type, bool>();
@@ -50,6 +51,7 @@ namespace ItemProtection
             if (!Plugin.Enabled.Value || !Plugin.ZonesEnabled.Value || !GameManager.RunSimulation)
             {
                 _zones = new List<Zone>();
+                _clusters = new List<Zone>();
                 return;
             }
             try { _zones = Build(); }
@@ -145,6 +147,7 @@ namespace ItemProtection
             var result = new List<Zone>();
             int min = Math.Max(1, Plugin.ZoneMinParts.Value);
             foreach (var z in sums.Values) if (z.Parts >= min) result.Add(z);
+            _clusters = new List<Zone>(sums.Values);
 
             if (migrated > 0) Plugin.Log.LogInfo("BaseZones: migrated " + migrated + " structure owner(s) from legacy brain ids to Steam IDs.");
             int counted = 0; foreach (var c in cells.Values) counted += c.Parts;
@@ -155,6 +158,25 @@ namespace ItemProtection
                 Plugin.Log.LogInfo("BaseZones: scanned " + scanned + " structures, " + counted + " owned building parts in " + cells.Count + " cells -> " + result.Count + " protected base(s).");
             }
             return result;
+        }
+
+        /// <summary>
+        /// The building cluster of `owner` nearest to `p` (within LinkDistance of its parts' box), from the last
+        /// refresh. Protected or not: compare Parts with Zones.MinParts. False if zones are off or nothing is near.
+        /// </summary>
+        internal static bool FindCluster(ulong owner, Vector3 p, out Zone found)
+        {
+            found = default(Zone);
+            float link = Mathf.Max(2f, Plugin.ZoneLinkDistance.Value);
+            float best = link * link;
+            bool any = false;
+            foreach (var z in _clusters)
+            {
+                if (z.Owner != owner) continue;
+                float d = SqrDistanceToBox(p, z.Min, z.Max);
+                if (d <= best) { best = d; found = z; any = true; }
+            }
+            return any;
         }
 
         private static float SqrDistanceToBox(Vector3 p, Vector3 min, Vector3 max)

@@ -30,6 +30,7 @@
 - Friends are saved in `General.Friends` (setting `.Value` saves the cfg through BepInEx and triggers `Reload`).
 - Friend builds: `P_CreateStructure` / `P_PlaceCableRun` set the owner through `BaseZones.BuildOwner`. If the nearest owned structure within `UnclaimLinkDistance` of the build point (cable runs: origin or end) belongs to someone who has the builder as a friend, the new part gets that owner (log `FRIEND build: ...`). Otherwise the builder. Frame upgrades keep the frame's owner (game code), so a friend-built frame finished later stays the host's.
 - `/unclaim` floods out from the looked-at structure over the same owner's structures within `UnclaimLinkDistance`, sets `OwnerClientId = 0`, and rebuilds zones. Two-step confirm (30 s).
+- `/owner` and `/base` only read. `/base` uses the cluster list from the last zone refresh (`BaseZones.FindCluster`, every cluster incl. ones under MinParts), so counts can lag up to `Zones.RefreshSeconds`. Counts only `Zones.CountTypes` parts (walls/frames), not pipes, cables or machines.
 
 ## Not guarded yet (ideas / TODO)
 - `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `SetTransferTargetMessage`, `AccessChangeFromClient`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
