@@ -11,6 +11,7 @@ namespace ItemProtection
 {
     /// <summary>
     /// Server-side chat commands (no client mod needed):
+    ///   /help                        list these commands (centre-screen popup)
     ///   /friends                     list your friends
     ///   /addfriend [name]            add the player you look at, or an online player by name
     ///   /removefriend [name|#|id]    remove the player you look at, or by name / list number / Steam ID
@@ -44,7 +45,7 @@ namespace ItemProtection
             string cmd = parts[0].ToLowerInvariant();
             string arg = parts.Length > 1 ? parts[1].Trim() : "";
             if (cmd != "friends" && cmd != "addfriend" && cmd != "removefriend" && cmd != "unclaim"
-                && cmd != "owner" && cmd != "base") return false;
+                && cmd != "owner" && cmd != "base" && cmd != "help") return false;
 
             Client c = null;
             try { c = Client.Find(hostId); } catch { }
@@ -61,6 +62,7 @@ namespace ItemProtection
                     case "addfriend": AddFriend(c, arg); break;
                     case "removefriend": RemoveFriend(c, arg); break;
                     case "unclaim": Unclaim(c, arg); break;
+                    case "help": Help(c); break;
                     case "owner": Owner(c); break;
                     case "base": Base(c); break;
                 }
@@ -71,6 +73,24 @@ namespace ItemProtection
                 Plugin.Tell(c, "Command failed, sorry. The server log has details.");
             }
             return true;
+        }
+
+        // ---------------- help ----------------
+
+        private static void Help(Client c)
+        {
+            Plugin.Popup(c,
+                "Item Protection commands (type in chat)\n\n" +
+                "/friends - list your friends\n" +
+                "/addfriend - add the player you look at\n" +
+                "/addfriend <name> - add an online player by name\n" +
+                "/removefriend - remove the player you look at\n" +
+                "/removefriend <name or #> - remove by name or list number\n" +
+                "/owner - who owns what you look at\n" +
+                "/base - size and protection of the building you look at\n" +
+                "/unclaim - give up the building you look at (then /unclaim confirm)\n\n" +
+                "Friends can use your things and build in your base. A base of " + Math.Max(1, Plugin.ZoneMinParts.Value) +
+                "+ walls/frames/roofs is protected for " + Mathf.RoundToInt(Plugin.ZoneRadius.Value) + " m around it.");
         }
 
         // ---------------- friends ----------------

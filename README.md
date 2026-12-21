@@ -19,6 +19,7 @@ Clients do **not** need the mod - it only runs on the server.
 | `/addfriend` | Add the player you are looking at (within ~10 m). `/addfriend <name>` adds an online player by name |
 | `/removefriend` | Remove the player you are looking at, or `/removefriend <name>` / `<#number from /friends>` / `<Steam ID>` |
 | `/unclaim` | Look at your building, type `/unclaim`, then `/unclaim confirm` within 30 s. Releases the whole connected building (only your parts) so it belongs to nobody |
+| `/help` | Shows the command list in a centre-screen popup (the game's "Server Announcement" box) |
 | `/owner` | Look at a structure: tells you who owns it, and whether you're friends |
 | `/base` | Look at a building: shows how many walls/frames/roofs it has and whether it's protected yet (`Zones.MinParts`). Looking at nothing: tells you whether you're standing in someone's base zone and can build there |
 

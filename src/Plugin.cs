@@ -20,7 +20,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.5.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.5.1")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -68,7 +68,7 @@ namespace ItemProtection
             ZoneRefreshSeconds = Config.Bind("Zones", "RefreshSeconds", 30f, "How often the list of protected bases is rebuilt (min 5).");
             ZoneNotifyText = Config.Bind("Zones", "NotifyText", "You can't build this close to another player's base.", "Deny notice for building in someone else's base zone.");
 
-            CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /owner, /base.");
+            CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /owner, /base, /help.");
             UnclaimLinkDistance = Config.Bind("Commands", "UnclaimLinkDistance", 3f, "/unclaim releases every part of yours within this many metres of another part of the building, starting from the one you look at.");
 
             Config.SettingChanged += (s, e) => Reload();
@@ -277,6 +277,17 @@ namespace ItemProtection
                     NetworkChannel.GeneralTraffic, c);
             }
             catch (Exception ex) { Log.LogWarning("Chat message failed: " + ex.Message); }
+        }
+
+        /// <summary>
+        /// Centre-screen popup with an OK button on one client: the game's own AnnounceMessage (what the `announce`
+        /// console command sends), whose client handler shows it in the ConfirmationPanel titled "Server Announcement".
+        /// </summary>
+        internal static void Popup(Client c, string text)
+        {
+            if (c == null || string.IsNullOrEmpty(text)) return;
+            try { NetworkServer.SendToClient(new AnnounceMessage { AnnounceText = text }, NetworkChannel.GeneralTraffic, c); }
+            catch (Exception ex) { Log.LogWarning("Popup failed: " + ex.Message); }
         }
 
         /// <summary>Core check for an action on an item/container. Returns true if the action must be blocked.</summary>
