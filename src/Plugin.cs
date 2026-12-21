@@ -29,11 +29,12 @@ namespace ItemProtection
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
             ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled;
-        internal static ConfigEntry<string> TrustedIds, Shares, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText;
         internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds;
         internal static ConfigEntry<int> ZoneMinParts;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
+        private static Dictionary<ulong, ulong> _legacy = new Dictionary<ulong, ulong>();
         private static Dictionary<ulong, HashSet<ulong>> _shares = new Dictionary<ulong, HashSet<ulong>>();
         private static HashSet<string> _exempt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -48,6 +49,7 @@ namespace ItemProtection
             TrustedIds = Config.Bind("General", "TrustedSteamIds", "", "Comma-separated Steam IDs (admins) that bypass all protection.");
             NotifyPlayer = Config.Bind("General", "NotifyPlayer", true, "Send the denied player a private 'Server:' chat line (max one per 3 s). Never sent in DryRun.");
             NotifyText = Config.Bind("General", "NotifyText", "That belongs to another player.", "Text of the deny notice.");
+            LegacyOwners = Config.Bind("General", "LegacyOwners", "", "Map old brain ids (the bogus owner ids the game stored, e.g. 294) to Steam IDs, for players who have since respawned. Format: 294:7656...,493:7656...");
             Shares = Config.Bind("General", "Shares","", "Owner->friends allowances. Format: 7656...:7656...,7656...;7656...:7656...  (owner:friend,friend;owner2:friend)");
             ProtectItems = Config.Bind("Rules", "ProtectItems", true, "Block picking up / moving / merging / swapping items owned by someone else.");
             ProtectPlacing = Config.Bind("Rules", "ProtectPlacing", true, "Block putting items into someone else's containers/structures.");
@@ -101,6 +103,13 @@ namespace ItemProtection
             foreach (var t in TrustedIds.Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 if (ulong.TryParse(t, out var id)) _trusted.Add(id);
 
+            _legacy = new Dictionary<ulong, ulong>();
+            foreach (var entry in LegacyOwners.Value.Split(new[] { ',', ';', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var p = entry.Split(':');
+                if (p.Length == 2 && ulong.TryParse(p[0].Trim(), out var oldId) && ulong.TryParse(p[1].Trim(), out var steam) && IsRealOwner(steam)) _legacy[oldId] = steam;
+            }
+
             _shares = new Dictionary<ulong, HashSet<ulong>>();
             foreach (var entry in Shares.Value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
             {
@@ -148,6 +157,7 @@ namespace ItemProtection
         internal static ulong ResolveOwner(ulong owner)
         {
             if (owner == 0 || IsRealOwner(owner)) return owner;
+            if (_legacy.TryGetValue(owner, out var mapped)) return mapped;
             try
             {
                 var brain = Thing.Find<Brain>((long)owner);

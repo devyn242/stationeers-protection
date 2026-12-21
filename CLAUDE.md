@@ -16,6 +16,6 @@ Server-side BepInEx 5 plugin for a Stationeers dedicated server (SSUI v5, game 0
 - Never put passwords, SSH keys or server details in committed files. Server access notes live in `CLAUDE.local.md` (gitignored).
 - Harmony transpiler in `SenderPatch` is IL-level: re-verify the call site (`ldsfld _hostId; ldloc.2; call HandleGeneralTraffic`) after every game update.
 
-## State when this file was written (2026-12-21)
-- Deployed on the live server, currently `DryRun = true`. Waiting for the owner to confirm they can build/remove their own structures; then set `DryRun = false` in the server's plugin cfg (re-read every 60 s with the newest build; the build running on the server still polls every 3 s).
-- The server's installed DLL is the build with `ResolveOwner` + `P_CreateStructure` fixes.
+## Current state (2026-12-21)
+- Live server runs the build from this repo's `base-zones` work plus the `P_Pulse` fix and `LegacyOwners` migration; protection is ENFORCING (`DryRun = false`).
+- To deploy changes, follow "Deploy to the live server" in `CLAUDE.local.md`.

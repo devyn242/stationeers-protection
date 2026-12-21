@@ -93,7 +93,7 @@ namespace ItemProtection
             var cells = new Dictionary<CellKey, Cell>();
 
             // 1. Bucket every countable, owned part into a grid cell per owner.
-            int scanned = 0;
+            int scanned = 0, migrated = 0;
             GridController.AllStructuresPool.ForEach(s =>
             {
                 if (s == null) return;
@@ -101,6 +101,8 @@ namespace ItemProtection
                 if (!Countable(s)) return;
                 ulong owner = Plugin.ResolveOwner(s.OwnerClientId);
                 if (owner == 0) return;
+                // Migrate legacy brain-id owners to the real Steam ID so the saved world no longer depends on old brains.
+                if (!Plugin.IsRealOwner(s.OwnerClientId)) { try { s.OwnerClientId = owner; migrated++; } catch { } }
                 Vector3 p;
                 try { p = s.ThingTransformPosition; } catch { return; }
                 var key = new CellKey { Owner = owner, X = Mathf.FloorToInt(p.x / link), Y = Mathf.FloorToInt(p.y / link), Z = Mathf.FloorToInt(p.z / link) };
@@ -144,6 +146,7 @@ namespace ItemProtection
             int min = Math.Max(1, Plugin.ZoneMinParts.Value);
             foreach (var z in sums.Values) if (z.Parts >= min) result.Add(z);
 
+            if (migrated > 0) Plugin.Log.LogInfo("BaseZones: migrated " + migrated + " structure owner(s) from legacy brain ids to Steam IDs.");
             int counted = 0; foreach (var c in cells.Values) counted += c.Parts;
             string stat = scanned + "/" + counted + "/" + cells.Count + "/" + result.Count;
             if (stat != _lastStat)

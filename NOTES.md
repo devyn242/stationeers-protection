@@ -6,6 +6,7 @@
 3. **Game bug: structure owner is wrong.** `InventoryManager.UsePrimaryComplete` sends `CreatorSteamId = (ulong)ParentBrain.ReferenceId` (e.g. `294`), not a Steam ID. So every player-built structure on an unpatched server has a garbage `OwnerClientId`. Fixes in this plugin:
    - `P_CreateStructure` overwrites `CreatorSteamId` with the verified sender before the game uses it.
    - `ResolveOwner` maps legacy small values back to `Brain.ClientId` via `Thing.Find<Brain>(id)`.
+   - Brains are replaced when a player respawns, so an old brain id can stop resolving. `General.LegacyOwners` (`294:7656...`) maps such ids by hand and is checked before the Brain lookup. The zone scan (`BaseZones.Build`) also rewrites legacy owners on counted parts (Wall/Frame) to the resolved Steam ID, so those survive in the save; other structures keep resolving through `ResolveOwner` each time.
    - `CableGun` has the same bug (`PlaceCableRunMessage.CreatorSteamId = ParentBrain.ReferenceId`); `P_PlaceCableRun` fixes it the same way.
 4. `Thing.OwnerClientId` is saved in the world (`ThingSaveData.OwnerSteamId`) - no separate persistence needed.
 5. Unowned (`0`) items are open to everyone unless `ClaimOnPickup` is on. A legacy owner that `ResolveOwner` can map to a player counts as owned, so it is never re-claimed by whoever moves it (admin or shared friend).

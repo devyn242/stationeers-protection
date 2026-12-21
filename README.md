@@ -21,6 +21,7 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `General.DryRun` | false | Log what would be denied, block nothing |
 | `General.TrustedSteamIds` | empty | Comma list of admin Steam IDs that bypass everything |
 | `General.Shares` | empty | `owner:friend,friend;owner2:friend` |
+| `General.LegacyOwners` | empty | `oldBrainId:steamId,...` for structures whose owner is an old brain id that no longer resolves (player has respawned since) |
 | `General.FailOpen` | true | Allow when the acting player can't be identified |
 | `General.NotifyPlayer` | true | Send the denied player a private `Server:` chat line (max one per 3 s; never in DryRun) |
 | `General.NotifyText` | `That belongs to another player.` | Text of that chat line |
