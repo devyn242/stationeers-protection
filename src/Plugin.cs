@@ -20,7 +20,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.4.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.4.1")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -28,7 +28,7 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, FriendBuildsToOwner;
         internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText;
         internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance;
         internal static ConfigEntry<int> ZoneMinParts;
@@ -57,6 +57,7 @@ namespace ItemProtection
             ProtectStructures = Config.Bind("Rules", "ProtectStructures", true, "Block interacting with / deconstructing / welding / using structures owned by someone else.");
             ProtectHumanInventories = Config.Bind("Rules", "ProtectHumanInventories", true, "Block taking items out of another player's inventory/body.");
             ClaimOnPickup = Config.Bind("Rules", "ClaimOnPickup", true, "Unowned items (owner 0) become owned by the first player who picks them up.");
+            FriendBuildsToOwner = Config.Bind("Rules", "FriendBuildsToOwner", true, "A part a friend attaches to your building (nearest owned part within Commands.UnclaimLinkDistance is yours, and you have them as a friend) becomes yours, so you can still remove it.");
             InteractExemptTypes = Config.Bind("Rules", "InteractExemptTypes", "Door", "Comma-separated class names (incl. base classes) of structures anyone may interact with even if owned.");
 
             ZonesEnabled = Config.Bind("Zones", "Enabled", true, "Stop players building near someone else's base (see MinParts / Radius).");
@@ -411,7 +412,8 @@ namespace ItemProtection
             if (!GameManager.RunSimulation || !Plugin.Enabled.Value) return;
             Client c = null;
             try { c = Client.Find(hostId); } catch { }
-            if (c != null && c.ClientId != 0) __instance.CreatorSteamId = c.ClientId;
+            if (c != null && c.ClientId != 0)
+                __instance.CreatorSteamId = BaseZones.BuildOwner(c.ClientId, "Build", BaseZones.ToWorld(__instance.LocalPosition));
         }
     }
 
@@ -425,7 +427,9 @@ namespace ItemProtection
             if (!GameManager.RunSimulation || !Plugin.Enabled.Value) return;
             Client c = null;
             try { c = Client.Find(hostId); } catch { }
-            if (c != null && c.ClientId != 0) __instance.CreatorSteamId = c.ClientId;
+            if (c != null && c.ClientId != 0)
+                __instance.CreatorSteamId = BaseZones.BuildOwner(c.ClientId, "CableRun",
+                    BaseZones.ToWorld(__instance.Origin), BaseZones.ToWorld(__instance.End));
         }
     }
 

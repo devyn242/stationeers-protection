@@ -185,6 +185,37 @@ namespace ItemProtection
             return foreign;
         }
 
+        /// <summary>
+        /// Owner for a structure `builder` is placing at `points`. Normally the builder; but if the nearest owned
+        /// structure within Commands.UnclaimLinkDistance belongs to someone who has the builder as a friend (Shares or
+        /// /addfriend), the new part joins that player's building and becomes theirs, so they can still remove it.
+        /// Building next to your own parts, or away from everything, keeps it yours.
+        /// </summary>
+        internal static ulong BuildOwner(ulong builder, string what, params Vector3[] points)
+        {
+            if (!Plugin.FriendBuildsToOwner.Value) return builder;
+            float link = Mathf.Max(1f, Plugin.UnclaimLinkDistance.Value);
+            float best = link * link;
+            ulong nearestOwner = 0;
+            GridController.AllStructuresPool.ForEach(s =>
+            {
+                if (s == null) return;
+                Vector3 sp;
+                try { sp = s.ThingTransformPosition; } catch { return; }
+                foreach (var p in points)
+                {
+                    float d = (sp - p).sqrMagnitude;
+                    if (d > best) continue;
+                    ulong o = Plugin.ResolveOwner(s.OwnerClientId);
+                    if (o == 0) continue;
+                    best = d; nearestOwner = o;
+                }
+            });
+            if (nearestOwner == 0 || nearestOwner == builder || !Plugin.Allowed(nearestOwner, builder)) return builder;
+            Plugin.Log.LogInfo("FRIEND build: " + what + " by " + builder + " attached to the building of " + nearestOwner + " -> owner " + nearestOwner);
+            return nearestOwner;
+        }
+
         internal static Vector3 ToWorld(Grid3 g) => GridController.World != null ? GridController.World.LocalToWorld(g) : g.ToVector3();
 
         /// <summary>True = block building at these points.</summary>

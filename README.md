@@ -20,7 +20,7 @@ Clients do **not** need the mod - it only runs on the server.
 | `/removefriend` | Remove the player you are looking at, or `/removefriend <name>` / `<#number from /friends>` / `<Steam ID>` |
 | `/unclaim` | Look at your building, type `/unclaim`, then `/unclaim confirm` within 30 s. Releases the whole connected building (only your parts) so it belongs to nobody |
 
-Friends are one-way: adding someone lets them use your things and build in your base zone, not the other way round. Commands are private: other players don't see them, and replies come as a private `Server:` line.
+Friends are one-way: adding someone lets them use your things and build in your base zone, not the other way round. Anything a friend attaches to your building (nearest owned part within 3 m is yours) becomes yours, so you can still remove it (`Rules.FriendBuildsToOwner`). Commands are private: other players don't see them, and replies come as a private `Server:` line.
 
 Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is already saved in the world file. The plugin also fixes the owner the game records for new structures and cable-gun cable runs (see NOTES.md).
 
@@ -32,6 +32,7 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `General.TrustedSteamIds` | empty | Comma list of admin Steam IDs that bypass everything |
 | `General.Shares` | empty | `owner:friend,friend;owner2:friend` |
 | `General.Friends` | empty | Written by `/addfriend` / `/removefriend` (same format as Shares, merged with it). Safe to edit by hand |
+| `Rules.FriendBuildsToOwner` | true | Parts a friend attaches to your building become yours |
 | `Commands.Enabled` | true | Chat commands on/off |
 | `Commands.UnclaimLinkDistance` | 3 | `/unclaim` follows parts within this many metres of each other |
 | `General.LegacyOwners` | empty | `oldBrainId:steamId,...` for structures whose owner is an old brain id that no longer resolves (player has respawned since) |
