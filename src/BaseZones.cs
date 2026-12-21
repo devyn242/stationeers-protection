@@ -27,6 +27,7 @@ namespace ItemProtection
 
         private static List<Zone> _zones = new List<Zone>();
         private static float _nextRefresh;
+        private static string _lastStat;
         private static readonly Dictionary<Type, bool> _countable = new Dictionary<Type, bool>();
         private static HashSet<string> _countTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -92,9 +93,12 @@ namespace ItemProtection
             var cells = new Dictionary<CellKey, Cell>();
 
             // 1. Bucket every countable, owned part into a grid cell per owner.
+            int scanned = 0;
             GridController.AllStructuresPool.ForEach(s =>
             {
-                if (s == null || !Countable(s)) return;
+                if (s == null) return;
+                scanned++;
+                if (!Countable(s)) return;
                 ulong owner = Plugin.ResolveOwner(s.OwnerClientId);
                 if (owner == 0) return;
                 Vector3 p;
@@ -140,7 +144,13 @@ namespace ItemProtection
             int min = Math.Max(1, Plugin.ZoneMinParts.Value);
             foreach (var z in sums.Values) if (z.Parts >= min) result.Add(z);
 
-            if (result.Count != _zones.Count) Plugin.Log.LogInfo("BaseZones: " + result.Count + " protected base(s).");
+            int counted = 0; foreach (var c in cells.Values) counted += c.Parts;
+            string stat = scanned + "/" + counted + "/" + cells.Count + "/" + result.Count;
+            if (stat != _lastStat)
+            {
+                _lastStat = stat;
+                Plugin.Log.LogInfo("BaseZones: scanned " + scanned + " structures, " + counted + " owned building parts in " + cells.Count + " cells -> " + result.Count + " protected base(s).");
+            }
             return result;
         }
 

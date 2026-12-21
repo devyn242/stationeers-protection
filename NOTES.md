@@ -27,6 +27,7 @@
 - Respecting creative/authoring tools
 
 ## Gotchas
+- **`BaseUnityPlugin.Update()` never runs on the dedicated server.** Per-frame work (config-file reload, `BaseZones.Tick`) goes through `Plugin.Pulse()`, called from a postfix on `NetworkManager.ManagerUpdate` (`P_Pulse`, main thread, every frame; both callers are time-throttled). Builds before this fix never reloaded the config file and never built zones.
 - Server also runs SSCM + the example XML mod; this plugin is independent of both.
 - A client can lie about ids inside messages (`SourceId`, `AttackParentId`); only the connection-derived actor is trustworthy.
 - Never commit game DLLs, server passwords or SSH keys.

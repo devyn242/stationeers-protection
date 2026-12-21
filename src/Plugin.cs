@@ -25,6 +25,7 @@ namespace ItemProtection
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
         internal static ManualLogSource Log;
+        internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
             ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled;
@@ -39,6 +40,7 @@ namespace ItemProtection
         private void Awake()
         {
             Log = Logger;
+            Instance = this;
             Enabled = Config.Bind("General", "Enabled", true, "Master switch.");
             DenyOnlyLog = Config.Bind("General", "DryRun", false, "If true, only log what WOULD be denied; block nothing.");
             LogDenials = Config.Bind("General", "LogDenials", true, "Log every denied action.");
@@ -73,8 +75,14 @@ namespace ItemProtection
             Log.LogInfo("ItemProtection loaded. Enabled=" + Enabled.Value + " DryRun=" + DenyOnlyLog.Value);
         }
 
-        private static string _cfgPath; private static DateTime _cfgStamp; private float _nextPoll;
-        private void Update()
+        private static string _cfgPath; private static DateTime _cfgStamp; private static float _nextPoll;
+        private void Update() { Pulse(); }
+
+        /// <summary>
+        /// Per-frame work (zone refresh, config reload). BaseUnityPlugin.Update never runs on this dedicated server,
+        /// so P_Pulse also calls this from NetworkManager.ManagerUpdate. Safe to call from both: it is time-throttled.
+        /// </summary>
+        internal static void Pulse()
         {
             BaseZones.Tick();
             if (Time.unscaledTime < _nextPoll) return;
@@ -82,7 +90,7 @@ namespace ItemProtection
             try
             {
                 var t = System.IO.File.GetLastWriteTimeUtc(_cfgPath);
-                if (t != _cfgStamp) { _cfgStamp = t; Config.Reload(); Reload(); Log.LogInfo("Config reloaded. Enabled=" + Enabled.Value + " DryRun=" + DenyOnlyLog.Value); }
+                if (t != _cfgStamp) { _cfgStamp = t; Instance.Config.Reload(); Reload(); Log.LogInfo("Config reloaded. Enabled=" + Enabled.Value + " DryRun=" + DenyOnlyLog.Value); }
             }
             catch { }
         }
@@ -307,6 +315,17 @@ namespace ItemProtection
             catch (Exception ex) { Plugin.Log.LogWarning("Config watcher unavailable: " + ex.Message); }
         }
         private readonly System.IO.FileSystemWatcher _w;
+    }
+
+    // Drives Plugin.Pulse() every frame on the main thread (Plugin.Update is not called on the dedicated server).
+    [HarmonyPatch(typeof(NetworkManager), nameof(NetworkManager.ManagerUpdate))]
+    internal static class P_Pulse
+    {
+        static void Postfix()
+        {
+            try { Plugin.Pulse(); }
+            catch (Exception ex) { Plugin.Log.LogWarning("Pulse failed: " + ex.Message); }
+        }
     }
 
     // ---------------- identify the sender of each network message ----------------
