@@ -21,9 +21,16 @@
 - A point inside the actor's own zone (or a zone of someone who shares with them) is never blocked, so two bases whose zones overlap can both keep growing.
 - Known limits: (1) a player with fewer than `MinParts` parts already inside someone's zone can't extend those builds; fix with a `Shares` entry or `TrustedSteamIds`. (2) Parts are counted per owner, so a base built half-and-half by two friends counts each half separately. (3) A new base gets its zone up to `RefreshSeconds` after reaching `MinParts`. (4) Only placing new structures and cable runs is blocked; existing griefer structures are still covered by the ownership rules.
 
+## Chat commands (`src/ChatCommands.cs`)
+- The client sends chat text unchanged (`InventoryManager.OnChatMessage` -> `ChatMessage` to the server); `/` is not special on the client. `P_ChatCommands` (prefix on `ChatMessage.Process`) handles our commands and returns false, so they are not printed or rebroadcast. Unknown `/...` text passes through untouched. SSCM does not hook chat (it takes commands from SSUI over a socket), so there is no clash.
+- Sender = `Client.Find(hostId)` (needs SenderPatch). The message's `HumanId` is client-supplied and ignored.
+- "Looking at": clients stream their aim point every 50 ms (`Human.PrepareUpdateMessage`: `ChildPosition = AimIk.position`; on the client `AimIkTarget = GetIkTarget()` = camera ray hit within 10 m, else 10 m ahead). On the server it lands in `Human.AimIkTarget` (or `AimIk.position` when `IsOccluded`); the game's own server-side mining uses it. Players: smallest distance from the eye->aim line. Structures: nearest to the aim point when it is a real hit, else first structure along the line.
+- Friends are saved in `General.Friends` (setting `.Value` saves the cfg through BepInEx and triggers `Reload`).
+- `/unclaim` floods out from the looked-at structure over the same owner's structures within `UnclaimLinkDistance`, sets `OwnerClientId = 0`, and rebuilds zones. Two-step confirm (30 s).
+
 ## Not guarded yet (ideas / TODO)
 - `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `SetTransferTargetMessage`, `AccessChangeFromClient`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
-- Chat command or SSCM integration to share/transfer ownership in-game
+- Ownership transfer (`/give`?) and a Launchpad GUI for friends (needs a client mod)
 - Handing items over: items keep their owner, so giving someone an item needs a `Shares` entry (or an admin)
 - Respecting creative/authoring tools
 

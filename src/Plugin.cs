@@ -20,7 +20,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.3.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.4.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -28,9 +28,9 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText;
-        internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText;
+        internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance;
         internal static ConfigEntry<int> ZoneMinParts;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
@@ -50,6 +50,7 @@ namespace ItemProtection
             NotifyPlayer = Config.Bind("General", "NotifyPlayer", true, "Send the denied player a private 'Server:' chat line (max one per 3 s). Never sent in DryRun.");
             NotifyText = Config.Bind("General", "NotifyText", "That belongs to another player.", "Text of the deny notice.");
             LegacyOwners = Config.Bind("General", "LegacyOwners", "", "Map old brain ids (the bogus owner ids the game stored, e.g. 294) to Steam IDs, for players who have since respawned. Format: 294:7656...,493:7656...");
+            Friends = Config.Bind("General", "Friends", "", "Written by the /addfriend and /removefriend chat commands (same format as Shares). Merged with Shares; safe to edit by hand.");
             Shares = Config.Bind("General", "Shares","", "Owner->friends allowances. Format: 7656...:7656...,7656...;7656...:7656...  (owner:friend,friend;owner2:friend)");
             ProtectItems = Config.Bind("Rules", "ProtectItems", true, "Block picking up / moving / merging / swapping items owned by someone else.");
             ProtectPlacing = Config.Bind("Rules", "ProtectPlacing", true, "Block putting items into someone else's containers/structures.");
@@ -65,6 +66,9 @@ namespace ItemProtection
             ZoneLinkDistance = Config.Bind("Zones", "LinkDistance", 10f, "Parts about this many metres apart (or closer) belong to the same base.");
             ZoneRefreshSeconds = Config.Bind("Zones", "RefreshSeconds", 30f, "How often the list of protected bases is rebuilt (min 5).");
             ZoneNotifyText = Config.Bind("Zones", "NotifyText", "You can't build this close to another player's base.", "Deny notice for building in someone else's base zone.");
+
+            CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim.");
+            UnclaimLinkDistance = Config.Bind("Commands", "UnclaimLinkDistance", 3f, "/unclaim releases every part of yours within this many metres of another part of the building, starting from the one you look at.");
 
             Config.SettingChanged += (s, e) => Reload();
             Reload();
@@ -110,15 +114,12 @@ namespace ItemProtection
                 if (p.Length == 2 && ulong.TryParse(p[0].Trim(), out var oldId) && ulong.TryParse(p[1].Trim(), out var steam) && IsRealOwner(steam)) _legacy[oldId] = steam;
             }
 
-            _shares = new Dictionary<ulong, HashSet<ulong>>();
-            foreach (var entry in Shares.Value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            // Shares (hand-edited) and Friends (written by chat commands) are merged into one allowance table.
+            _shares = ParseShares(Shares.Value);
+            foreach (var kv in ParseShares(Friends.Value))
             {
-                var parts = entry.Split(':');
-                if (parts.Length != 2 || !ulong.TryParse(parts[0].Trim(), out var owner)) continue;
-                // Merge repeated entries for the same owner instead of letting the last one win.
-                if (!_shares.TryGetValue(owner, out var set)) _shares[owner] = set = new HashSet<ulong>();
-                foreach (var f in parts[1].Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
-                    if (ulong.TryParse(f, out var fid)) set.Add(fid);
+                if (!_shares.TryGetValue(kv.Key, out var set)) _shares[kv.Key] = set = new HashSet<ulong>();
+                set.UnionWith(kv.Value);
             }
 
             _exempt = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -126,6 +127,29 @@ namespace ItemProtection
                 _exempt.Add(n.Trim());
 
             BaseZones.Reload();
+        }
+
+        /// <summary>Parse "owner:friend,friend;owner2:friend". Repeated owners are merged.</summary>
+        internal static Dictionary<ulong, HashSet<ulong>> ParseShares(string value)
+        {
+            var result = new Dictionary<ulong, HashSet<ulong>>();
+            foreach (var entry in (value ?? "").Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                var parts = entry.Split(':');
+                if (parts.Length != 2 || !ulong.TryParse(parts[0].Trim(), out var owner)) continue;
+                if (!result.TryGetValue(owner, out var set)) result[owner] = set = new HashSet<ulong>();
+                foreach (var f in parts[1].Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                    if (ulong.TryParse(f, out var fid)) set.Add(fid);
+            }
+            return result;
+        }
+
+        internal static string FormatShares(Dictionary<ulong, HashSet<ulong>> shares)
+        {
+            var entries = new List<string>();
+            foreach (var kv in shares)
+                if (kv.Value.Count > 0) entries.Add(kv.Key + ":" + string.Join(",", kv.Value));
+            return string.Join(";", entries);
         }
 
         // ---------------- decision logic ----------------
@@ -239,14 +263,19 @@ namespace ItemProtection
             int now = Environment.TickCount;
             if (_lastNotice.TryGetValue(actor, out var last) && now - last < 3000) return;
             _lastNotice[actor] = now;
+            Tell(Client.Find(actor), text);
+        }
+
+        /// <summary>Private "Server:" chat line to one client (no throttle). Never throws.</summary>
+        internal static void Tell(Client c, string text)
+        {
+            if (c == null || string.IsNullOrEmpty(text)) return;
             try
             {
-                var c = Client.Find(actor);
-                if (c == null) return;
                 NetworkServer.SendToClient(new ChatMessage { HumanId = -1, DisplayName = "Server", ChatText = text },
                     NetworkChannel.GeneralTraffic, c);
             }
-            catch (Exception ex) { Log.LogWarning("Deny notice failed: " + ex.Message); }
+            catch (Exception ex) { Log.LogWarning("Chat message failed: " + ex.Message); }
         }
 
         /// <summary>Core check for an action on an item/container. Returns true if the action must be blocked.</summary>

@@ -3,7 +3,7 @@
 Server-side BepInEx 5 plugin for a Stationeers dedicated server (SSUI v5, game 0.2.6437.27829 beta). Read README.md and NOTES.md first - NOTES.md has the networking findings and TODO list.
 
 ## Layout
-- `src/Plugin.cs` - config, owner logic, Harmony patches. `src/BaseZones.cs` - base protection zones (cluster detection + build guards). `src/ItemProtection.csproj` - net472 build.
+- `src/Plugin.cs` - config, owner logic, Harmony patches. `src/BaseZones.cs` - base protection zones (cluster detection + build guards). `src/ChatCommands.cs` - /friends, /addfriend, /removefriend, /unclaim. `src/ItemProtection.csproj` - net472 build.
 - `lib/` - local copies of game/BepInEx DLLs (gitignored; copy from the server, see README).
 - Game code reference: decompile `Assembly-CSharp.dll` with `ilspycmd` into a scratch dir OUTSIDE the repo. Never commit decompiled code or game DLLs.
 

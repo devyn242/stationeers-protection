@@ -12,6 +12,16 @@ Clients do **not** need the mod - it only runs on the server.
 
 - **Building near someone else's base.** A base is a cluster of at least 20 walls/frames (roofs and floors are wall pieces) owned by one player. Nobody else may build or lay cable-gun runs within 250 m of it. Smaller clusters get no zone, so a griefer can't claim land by dropping a few frames.
 
+## Chat commands (no client mod needed)
+| Command | What it does |
+|---|---|
+| `/friends` | List your friends |
+| `/addfriend` | Add the player you are looking at (within ~10 m). `/addfriend <name>` adds an online player by name |
+| `/removefriend` | Remove the player you are looking at, or `/removefriend <name>` / `<#number from /friends>` / `<Steam ID>` |
+| `/unclaim` | Look at your building, type `/unclaim`, then `/unclaim confirm` within 30 s. Releases the whole connected building (only your parts) so it belongs to nobody |
+
+Friends are one-way: adding someone lets them use your things and build in your base zone, not the other way round. Commands are private: other players don't see them, and replies come as a private `Server:` line.
+
 Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is already saved in the world file. The plugin also fixes the owner the game records for new structures and cable-gun cable runs (see NOTES.md).
 
 ## Config (`BepInEx/config/com.devyn.stationeers.itemprotection.cfg`, re-read every 60 s)
@@ -21,6 +31,9 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `General.DryRun` | false | Log what would be denied, block nothing |
 | `General.TrustedSteamIds` | empty | Comma list of admin Steam IDs that bypass everything |
 | `General.Shares` | empty | `owner:friend,friend;owner2:friend` |
+| `General.Friends` | empty | Written by `/addfriend` / `/removefriend` (same format as Shares, merged with it). Safe to edit by hand |
+| `Commands.Enabled` | true | Chat commands on/off |
+| `Commands.UnclaimLinkDistance` | 3 | `/unclaim` follows parts within this many metres of each other |
 | `General.LegacyOwners` | empty | `oldBrainId:steamId,...` for structures whose owner is an old brain id that no longer resolves (player has respawned since) |
 | `General.FailOpen` | true | Allow when the acting player can't be identified |
 | `General.NotifyPlayer` | true | Send the denied player a private `Server:` chat line (max one per 3 s; never in DryRun) |

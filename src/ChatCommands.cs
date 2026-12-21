@@ -1,0 +1,353 @@
+using System;
+using System.Collections.Generic;
+using Assets.Scripts;
+using Assets.Scripts.Networking;
+using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Entities;
+using HarmonyLib;
+using UnityEngine;
+
+namespace ItemProtection
+{
+    /// <summary>
+    /// Server-side chat commands (no client mod needed):
+    ///   /friends                     list your friends
+    ///   /addfriend [name]            add the player you look at, or an online player by name
+    ///   /removefriend [name|#|id]    remove the player you look at, or by name / list number / Steam ID
+    ///   /unclaim [confirm]           release the whole connected building you look at (two steps)
+    ///
+    /// The client sends chat text as-is (it does not treat "/" specially), so the server sees these as a normal
+    /// ChatMessage. P_ChatCommands handles ours and drops them, so other players never see the command.
+    /// The sender is taken from the connection (SenderPatch), never from the client-supplied HumanId.
+    ///
+    /// "Looking at": every client streams its aim point (crosshair ray hit, max 10 m, else a point 10 m ahead) to the
+    /// server as the Human's AimIk position (Human.PrepareUpdateMessage -> ChildPosition -> AimIkTarget). The game's
+    /// own server-side mining uses it too.
+    /// </summary>
+    internal static class ChatCommands
+    {
+        private const float LookRange = 12f;
+        private const int ConfirmMs = 30000;
+
+        private struct PendingUnclaim { public long TargetId; public ulong Owner; public int Tick; }
+        private static readonly Dictionary<ulong, PendingUnclaim> _pending = new Dictionary<ulong, PendingUnclaim>();
+
+        /// <summary>True if the text was one of our commands (handled, and must not be broadcast).</summary>
+        internal static bool TryHandle(long hostId, string text)
+        {
+            text = text.Trim();
+            if (text.Length < 2 || text[0] != '/') return false;
+            var parts = text.Substring(1).Split(new[] { ' ' }, 2, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 0) return false;
+            string cmd = parts[0].ToLowerInvariant();
+            string arg = parts.Length > 1 ? parts[1].Trim() : "";
+            if (cmd != "friends" && cmd != "addfriend" && cmd != "removefriend" && cmd != "unclaim") return false;
+
+            Client c = null;
+            try { c = Client.Find(hostId); } catch { }
+            if (c == null || !Plugin.IsRealOwner(c.ClientId))
+            {
+                Plugin.Log.LogWarning("Chat command '" + cmd + "' from unidentified sender (hostId " + hostId + ") ignored.");
+                return true;
+            }
+            try
+            {
+                switch (cmd)
+                {
+                    case "friends": ListFriends(c); break;
+                    case "addfriend": AddFriend(c, arg); break;
+                    case "removefriend": RemoveFriend(c, arg); break;
+                    case "unclaim": Unclaim(c, arg); break;
+                }
+            }
+            catch (Exception ex)
+            {
+                Plugin.Log.LogError("Chat command '" + cmd + "' failed: " + ex);
+                Plugin.Tell(c, "Command failed, sorry. The server log has details.");
+            }
+            return true;
+        }
+
+        // ---------------- friends ----------------
+
+        private static void ListFriends(Client c)
+        {
+            var mine = Plugin.ParseShares(Plugin.Friends.Value);
+            var cfg = Plugin.ParseShares(Plugin.Shares.Value);
+            var list = Sorted(mine, c.ClientId);
+            var fromCfg = Sorted(cfg, c.ClientId);
+            if (list.Count == 0 && fromCfg.Count == 0)
+            {
+                Plugin.Tell(c, "You have no friends added. Look at a player and type /addfriend, or /addfriend <name>.");
+                return;
+            }
+            var lines = new List<string>();
+            for (int i = 0; i < list.Count; i++) lines.Add("#" + (i + 1) + " " + NameOf(list[i]));
+            foreach (var id in fromCfg) if (!list.Contains(id)) lines.Add(NameOf(id) + " (set by admin)");
+            Plugin.Tell(c, "Your friends (they can use your things and build in your base): " + string.Join(", ", lines.ToArray()));
+        }
+
+        private static void AddFriend(Client c, string arg)
+        {
+            ulong target;
+            string err;
+            if (arg.Length > 0) target = OnlinePlayerByName(arg, out err);
+            else target = LookedAtPlayer(c, out err);
+            if (target == 0) { Plugin.Tell(c, err); return; }
+            if (target == c.ClientId) { Plugin.Tell(c, "You can't add yourself."); return; }
+
+            var friends = Plugin.ParseShares(Plugin.Friends.Value);
+            if (!friends.TryGetValue(c.ClientId, out var set)) friends[c.ClientId] = set = new HashSet<ulong>();
+            if (!set.Add(target)) { Plugin.Tell(c, NameOf(target) + " is already your friend."); return; }
+            Plugin.Friends.Value = Plugin.FormatShares(friends); // saves the cfg and triggers Plugin.Reload
+
+            Plugin.Log.LogInfo("FRIEND add: owner=" + c.ClientId + " friend=" + target);
+            Plugin.Tell(c, NameOf(target) + " is now your friend: they can use your things and build in your base. /removefriend to undo.");
+            Plugin.Tell(Client.Find(target), c.name + " added you as a friend: you can now use their things and build in their base.");
+        }
+
+        private static void RemoveFriend(Client c, string arg)
+        {
+            var friends = Plugin.ParseShares(Plugin.Friends.Value);
+            friends.TryGetValue(c.ClientId, out var set);
+            var list = Sorted(friends, c.ClientId);
+
+            ulong target = 0;
+            string err = null;
+            if (arg.Length == 0) target = LookedAtPlayer(c, out err);
+            else if (int.TryParse(arg.TrimStart('#'), out var n) && n > 0 && n < 1000) // list number from /friends
+            {
+                if (n <= list.Count) target = list[n - 1];
+                else err = "No friend #" + n + ". Type /friends to see the list.";
+            }
+            else if (ulong.TryParse(arg, out var id) && Plugin.IsRealOwner(id)) target = id;
+            else
+            {
+                // Match a current friend by name first (works while they are offline too), then any online player.
+                foreach (var f in list) if (NameOf(f).IndexOf(arg, StringComparison.OrdinalIgnoreCase) >= 0) { target = f; break; }
+                if (target == 0) target = OnlinePlayerByName(arg, out err);
+            }
+            if (target == 0) { Plugin.Tell(c, err ?? "Player not found."); return; }
+
+            if (set == null || !set.Remove(target))
+            {
+                bool viaCfg = Plugin.ParseShares(Plugin.Shares.Value).TryGetValue(c.ClientId, out var cs) && cs.Contains(target);
+                Plugin.Tell(c, viaCfg ? NameOf(target) + " was added by an admin (Shares); ask an admin to remove them."
+                                      : NameOf(target) + " is not on your friends list.");
+                return;
+            }
+            if (set.Count == 0) friends.Remove(c.ClientId);
+            Plugin.Friends.Value = Plugin.FormatShares(friends);
+
+            Plugin.Log.LogInfo("FRIEND remove: owner=" + c.ClientId + " friend=" + target);
+            Plugin.Tell(c, NameOf(target) + " is no longer your friend.");
+        }
+
+        private static List<ulong> Sorted(Dictionary<ulong, HashSet<ulong>> shares, ulong owner)
+        {
+            var list = shares.TryGetValue(owner, out var set) ? new List<ulong>(set) : new List<ulong>();
+            list.Sort();
+            return list;
+        }
+
+        /// <summary>Online player name, else the name of their character in the world, else the Steam ID.</summary>
+        private static string NameOf(ulong steamId)
+        {
+            var c = Client.Find(steamId);
+            if (c != null && !string.IsNullOrEmpty(c.name)) return c.name;
+            foreach (var h in Human.AllHumans)
+                if (h != null && h.OwnerClientId == steamId && !string.IsNullOrEmpty(h.DisplayName)) return h.DisplayName;
+            return steamId.ToString();
+        }
+
+        private static ulong OnlinePlayerByName(string name, out string err)
+        {
+            err = null;
+            Client exact = null; var partial = new List<Client>();
+            foreach (var other in NetworkBase.Clients)
+            {
+                if (other == null || string.IsNullOrEmpty(other.name) || !Plugin.IsRealOwner(other.ClientId)) continue;
+                if (string.Equals(other.name, name, StringComparison.OrdinalIgnoreCase)) exact = other;
+                else if (other.name.IndexOf(name, StringComparison.OrdinalIgnoreCase) >= 0) partial.Add(other);
+            }
+            if (exact != null) return exact.ClientId;
+            if (partial.Count == 1) return partial[0].ClientId;
+            if (partial.Count == 0) { err = "No online player called '" + name + "'."; return 0; }
+            var names = new List<string>(); foreach (var p in partial) names.Add(p.name);
+            err = "'" + name + "' matches several players: " + string.Join(", ", names.ToArray()) + ". Be more specific.";
+            return 0;
+        }
+
+        // ---------------- looking at things ----------------
+
+        private static Human HumanOf(Client c)
+        {
+            Human h = null;
+            try { h = c.RegisteredHuman; } catch { }
+            if (h != null) return h;
+            foreach (var other in Human.AllHumans) if (other != null && other.OwnerClientId == c.ClientId) return other;
+            return null;
+        }
+
+        /// <summary>Eye position, look direction and aim point of a player, from the aim point their client streams.</summary>
+        private static bool LookRay(Human h, out Vector3 eye, out Vector3 dir, out Vector3 aim)
+        {
+            eye = dir = aim = Vector3.zero;
+            if (h == null || h.AimIk == null) return false;
+            eye = h.HeadBone != null ? h.HeadBone.position : h.Position + Vector3.up * 1.6f;
+            aim = h.IsOccluded ? h.AimIk.position : h.AimIkTarget;
+            dir = aim - eye;
+            if (dir.sqrMagnitude < 0.01f) return false;
+            dir.Normalize();
+            return true;
+        }
+
+        private static ulong LookedAtPlayer(Client c, out string err)
+        {
+            err = "Look at a player (within about 10 m) and try again, or use /addfriend <name>.";
+            var me = HumanOf(c);
+            if (!LookRay(me, out var eye, out var dir, out _)) return 0;
+            Human best = null; float bestPerp = 1.2f;
+            foreach (var h in Human.AllHumans)
+            {
+                if (h == null || ReferenceEquals(h, me) || !Plugin.IsRealOwner(h.OwnerClientId)) continue;
+                Vector3 v = (h.Position + Vector3.up * 1f) - eye;
+                float along = Vector3.Dot(v, dir);
+                if (along < 0.3f || along > LookRange) continue;
+                float perp = (v - dir * along).magnitude;
+                if (perp < bestPerp) { bestPerp = perp; best = h; }
+            }
+            return best != null ? best.OwnerClientId : 0;
+        }
+
+        private static Structure LookedAtStructure(Human me)
+        {
+            if (!LookRay(me, out var eye, out var dir, out var aim)) return null;
+            bool hit = (aim - eye).magnitude < 9.5f; // the client sends the ray hit point when it hit something within 10 m
+            Structure best = null; float bestScore = float.MaxValue;
+            GridController.AllStructuresPool.ForEach(s =>
+            {
+                if (s == null) return;
+                Vector3 p;
+                try { p = s.ThingTransformPosition; } catch { return; }
+                float score;
+                if (hit)
+                {
+                    score = (p - aim).magnitude; // nearest to the surface point under the crosshair
+                    if (score > 2f) return;
+                }
+                else
+                {
+                    Vector3 v = p - eye;
+                    float along = Vector3.Dot(v, dir);
+                    if (along < 0.3f || along > LookRange) return;
+                    if ((v - dir * along).magnitude > 1.5f) return;
+                    score = along; // first thing along the line of sight
+                }
+                if (score < bestScore) { bestScore = score; best = s; }
+            });
+            return best;
+        }
+
+        // ---------------- unclaim ----------------
+
+        private static void Unclaim(Client c, string arg)
+        {
+            int now = Environment.TickCount;
+            if (arg.Equals("confirm", StringComparison.OrdinalIgnoreCase))
+            {
+                if (!_pending.TryGetValue(c.ClientId, out var p) || now - p.Tick > ConfirmMs)
+                {
+                    _pending.Remove(c.ClientId);
+                    Plugin.Tell(c, "Nothing to confirm. Look at your building and type /unclaim first.");
+                    return;
+                }
+                _pending.Remove(c.ClientId);
+                var target = Thing.Find<Structure>(p.TargetId);
+                if (target == null || Plugin.ResolveOwner(target.OwnerClientId) != p.Owner)
+                {
+                    Plugin.Tell(c, "That building changed or is gone. Type /unclaim again.");
+                    return;
+                }
+                var parts = ConnectedBuilding(target, p.Owner);
+                foreach (var s in parts) { try { s.OwnerClientId = 0; } catch { } }
+                BaseZones.Reload(); // rebuild zones on the next tick
+                Plugin.Log.LogInfo("UNCLAIM: actor=" + c.ClientId + " owner=" + p.Owner + " parts=" + parts.Count +
+                                   " from " + target.GetType().Name + "#" + target.ReferenceId);
+                Plugin.Tell(c, "Unclaimed " + parts.Count + " part(s). The building now belongs to nobody.");
+                return;
+            }
+            if (arg.Length > 0) { Plugin.Tell(c, "Usage: look at your building, type /unclaim, then /unclaim confirm."); return; }
+
+            var t = LookedAtStructure(HumanOf(c));
+            if (t == null) { Plugin.Tell(c, "Look at a part of your building (within about 10 m) and try again."); return; }
+            ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
+            if (owner == 0) { Plugin.Tell(c, "That isn't claimed by anyone."); return; }
+            if (owner != c.ClientId && !Plugin.IsTrusted(c.ClientId)) { Plugin.Tell(c, "That belongs to another player."); return; }
+
+            int count = ConnectedBuilding(t, owner).Count;
+            _pending[c.ClientId] = new PendingUnclaim { TargetId = t.ReferenceId, Owner = owner, Tick = now };
+            Plugin.Tell(c, "This will unclaim " + count + " part(s): the whole connected building" +
+                           (owner != c.ClientId ? " of " + NameOf(owner) : "") +
+                           ". Anyone will be able to use or take it apart. Type /unclaim confirm within 30 s.");
+        }
+
+        /// <summary>
+        /// All structures of `owner` connected to `start`: flood fill over structures whose positions are within
+        /// Commands.UnclaimLinkDistance of each other. Other players' parts are never included.
+        /// </summary>
+        private static List<Structure> ConnectedBuilding(Structure start, ulong owner)
+        {
+            float link = Mathf.Max(1f, Plugin.UnclaimLinkDistance.Value);
+            var cells = new Dictionary<Vector3Int, List<KeyValuePair<Structure, Vector3>>>();
+            GridController.AllStructuresPool.ForEach(s =>
+            {
+                if (s == null || Plugin.ResolveOwner(s.OwnerClientId) != owner) return;
+                Vector3 p;
+                try { p = s.ThingTransformPosition; } catch { return; }
+                var key = new Vector3Int(Mathf.FloorToInt(p.x / link), Mathf.FloorToInt(p.y / link), Mathf.FloorToInt(p.z / link));
+                if (!cells.TryGetValue(key, out var list)) cells[key] = list = new List<KeyValuePair<Structure, Vector3>>();
+                list.Add(new KeyValuePair<Structure, Vector3>(s, p));
+            });
+
+            var result = new List<Structure>();
+            var seen = new HashSet<Structure>();
+            var queue = new Queue<KeyValuePair<Structure, Vector3>>();
+            Vector3 sp;
+            try { sp = start.ThingTransformPosition; } catch { return result; }
+            seen.Add(start); queue.Enqueue(new KeyValuePair<Structure, Vector3>(start, sp));
+            float link2 = link * link;
+            while (queue.Count > 0)
+            {
+                var cur = queue.Dequeue();
+                result.Add(cur.Key);
+                var k = new Vector3Int(Mathf.FloorToInt(cur.Value.x / link), Mathf.FloorToInt(cur.Value.y / link), Mathf.FloorToInt(cur.Value.z / link));
+                for (int dx = -1; dx <= 1; dx++)
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dz = -1; dz <= 1; dz++)
+                {
+                    if (!cells.TryGetValue(new Vector3Int(k.x + dx, k.y + dy, k.z + dz), out var list)) continue;
+                    foreach (var other in list)
+                        if (!seen.Contains(other.Key) && (other.Value - cur.Value).sqrMagnitude <= link2)
+                        {
+                            seen.Add(other.Key);
+                            queue.Enqueue(other);
+                        }
+                }
+            }
+            return result;
+        }
+    }
+
+    [HarmonyPatch(typeof(ChatMessage), nameof(ChatMessage.Process))]
+    internal static class P_ChatCommands
+    {
+        static bool Prefix(ChatMessage __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation || !Plugin.Enabled.Value || !Plugin.CommandsEnabled.Value) return true;
+            var text = __instance.ChatText;
+            if (string.IsNullOrEmpty(text) || text.TrimStart().Length == 0 || text.TrimStart()[0] != '/') return true;
+            return !ChatCommands.TryHandle(hostId, text);
+        }
+    }
+}
