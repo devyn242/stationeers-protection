@@ -34,6 +34,11 @@
 - Welcome popup (`src/Welcome.cs`): polls `NetworkBase.Clients` once a second from `Pulse`; 5 s after a client reaches `ClientState.Ready` (its `ClientReady` handshake, sent once the character exists and the world is loaded) it gets the help text plus a `/help` line. "Shown" means sent: the server can't see whether the player clicked OK.
 - `/owner` and `/base` only read. `/base` uses the cluster list from the last zone refresh (`BaseZones.FindCluster`, every cluster incl. ones under MinParts), so counts can lag up to `Zones.RefreshSeconds`. Counts only `Zones.CountTypes` parts (walls/frames), not pipes, cables or machines.
 
+## Item spawning (`src/SpawnGuard.cs`)
+- `thing spawn` on a client sends `SpawnDynamicThingMaxStackMessage`; the server's `Process` spawns the item with no admin, `ServerAuthSecret` or creative check (only `serverrun` checks the secret). `SpawnSpawnDataMessage` (creative bundles) and `ThingSpawnMessage` (not sent by the stock client) have the same hole. All three are guarded.
+- The server console / SSUI / `serverrun` call `OnServer.SpawnDynamicThingMaxStack` directly, so they are not limited.
+- Prefabs are looked up by a hash of the exact name, so the allowed list is compared case-sensitively.
+
 ## Not guarded yet (ideas / TODO)
 - `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `SetTransferTargetMessage`, `AccessChangeFromClient`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
 - Ownership transfer (`/give`?) and a Launchpad GUI for friends (needs a client mod)

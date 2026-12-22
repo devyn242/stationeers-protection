@@ -12,6 +12,8 @@ Clients do **not** need the mod - it only runs on the server.
 
 - **Building near someone else's base.** A base is a cluster of at least 20 walls/frames (roofs and floors are wall pieces) owned by one player. Nobody else may build or lay cable-gun runs within 250 m of it. Smaller clusters get no zone, so a griefer can't claim land by dropping a few frames.
 
+- **Spawning items for free.** The game lets any player type `thing spawn <item>` in the F3 console. Players can only spawn basic tools (`Spawning.AllowedItems`), 10 per hour, so someone who is stuck can still get a crowbar. Admins in `Spawning.AdminSteamIds` can spawn anything.
+
 ## Chat commands (no client mod needed)
 | Command | What it does |
 |---|---|
@@ -54,6 +56,10 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Zones.LinkDistance` | 10 | Parts about this close belong to the same base |
 | `Zones.RefreshSeconds` | 30 | How often the base list is rebuilt |
 | `Zones.NotifyText` | `You can't build this close to another player's base.` | Deny notice for zone blocks |
+| `Spawning.Enabled` | true | Limit what players can spawn with `thing spawn` |
+| `Spawning.AdminSteamIds` | empty | Steam IDs that may spawn anything (no other bypass; `TrustedSteamIds` may too) |
+| `Spawning.AllowedItems` | basic tools | Exact item names everyone may spawn: `ItemCrowbar,ItemWrench,ItemScrewdriver,ItemWireCutters,ItemDrill,ItemAngleGrinder,ItemWeldingTorch,ItemPickaxe,ItemFlashlight,ItemDuctTape` |
+| `Spawning.ItemsPerHour` | 10 | Allowed items per player per hour |
 
 Denials are logged as `DENIED ...` (or `[DRY-RUN] would deny ...`) in `BepInEx/LogOutput.log`. Repeated entries for a `Shares` owner are merged (`a:b;a:c` = `a:b,c`).
 

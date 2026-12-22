@@ -20,7 +20,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.6.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.7.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -28,10 +28,10 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, FriendBuildsToOwner;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, DiscordInvite;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, FriendBuildsToOwner, SpawnGuardEnabled;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, DiscordInvite, SpawnAdmins, SpawnAllowedItems;
         internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance;
-        internal static ConfigEntry<int> ZoneMinParts;
+        internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
         private static Dictionary<ulong, ulong> _legacy = new Dictionary<ulong, ulong>();
@@ -72,6 +72,11 @@ namespace ItemProtection
             WelcomePopup = Config.Bind("Commands", "WelcomePopup", true, "Show each player the /help popup once, the first time they join. Players already shown are listed in itemprotection.welcomed.txt next to this file.");
             DiscordInvite = Config.Bind("Commands", "DiscordInvite", "https://discord.gg/Xuk3mPzSjv", "Discord invite shown in /help and the welcome popup. Empty = no Discord line.");
             UnclaimLinkDistance = Config.Bind("Commands", "UnclaimLinkDistance", 3f, "/unclaim releases every part of yours within this many metres of another part of the building, starting from the one you look at.");
+
+            SpawnGuardEnabled = Config.Bind("Spawning", "Enabled", true, "Limit what players can spawn with the console command 'thing spawn' (the game itself lets every player spawn anything).");
+            SpawnAdmins = Config.Bind("Spawning", "AdminSteamIds", "", "Comma-separated Steam IDs that may spawn anything. Unlike General.TrustedSteamIds this does not bypass item/base protection. TrustedSteamIds may spawn anything too.");
+            SpawnAllowedItems = Config.Bind("Spawning", "AllowedItems", "ItemCrowbar,ItemWrench,ItemScrewdriver,ItemWireCutters,ItemDrill,ItemAngleGrinder,ItemWeldingTorch,ItemPickaxe,ItemFlashlight,ItemDuctTape", "Item names everyone may spawn, so a stuck player can help themselves. Exact names, case-sensitive.");
+            SpawnItemsPerHour = Config.Bind("Spawning", "ItemsPerHour", 10, "How many allowed items each player may spawn per hour (admins: no limit).");
 
             Config.SettingChanged += (s, e) => Reload();
             Reload();
@@ -131,6 +136,7 @@ namespace ItemProtection
             foreach (var n in InteractExemptTypes.Value.Split(new[] { ',', ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 _exempt.Add(n.Trim());
 
+            SpawnGuard.Reload();
             BaseZones.Reload();
         }
 
