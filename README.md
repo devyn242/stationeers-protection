@@ -7,8 +7,10 @@ Clients do **not** need the mod - it only runs on the server.
 ## What it blocks (when the target belongs to another player)
 - Picking up / moving / swapping / merging / sorting items, taking items out of another player's inventory or body
 - Putting items into someone else's containers
-- Interacting with, welding or deconstructing their structures (`Door` exempt by default)
+- Interacting with, welding or deconstructing their structures (by default anyone may open and close doors, see below)
 - Renaming (labeller), repainting (spray can) and writing logic values (labeller, hash generator, rocket computer) to their items/structures. `InteractExemptTypes` does **not** apply to these, so anyone can open a shared door but not rename, repaint or change its logic settings.
+
+- **Doors are usable by everyone but only the owner (and friends) can change them.** Anyone can press open/close, or force an unpowered door with a crowbar. Nobody else can dismantle a door, switch it off, lock or unlock it, or change which access cards open it. So to keep people out, players build their own lock: lock the door with logic, require an access card, or weld a manual hatch shut. A door run by an airlock controller still cycles for anyone who presses it, unless it needs an access card.
 
 - **Building near someone else's base.** A base is a cluster of at least 20 walls/frames (roofs and floors are wall pieces) owned by one player. Nobody else may build or lay cable-gun runs within 250 m of it. Smaller clusters get no zone, so a griefer can't claim land by dropping a few frames.
 
@@ -52,7 +54,7 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `General.NotifyPlayer` | true | Send the denied player a private `Server:` chat line (max one per 3 s; never in DryRun) |
 | `General.NotifyText` | `That belongs to another player.` | Text of that chat line |
 | `Rules.ClaimOnPickup` | true | Unowned items become owned by whoever first picks them up |
-| `Rules.InteractExemptTypes` | `Door` | Class names anyone may interact with |
+| `Rules.InteractExemptTypes` | `Door` | Class names anyone may use (buttons; for doors open/close and crowbar). Never allows dismantling |
 
 | `Zones.Enabled` | true | Base protection zones on/off |
 | `Zones.Radius` | 250 | Metres around a base's outermost parts where only the owner (and their `Shares` friends) may build |

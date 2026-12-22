@@ -7,6 +7,7 @@ using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Entities;
 using Assets.Scripts.Objects.Items;
+using Assets.Scripts.Objects.Structures;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -58,7 +59,7 @@ namespace ItemProtection
             ProtectHumanInventories = Config.Bind("Rules", "ProtectHumanInventories", true, "Block taking items out of another player's inventory/body.");
             ClaimOnPickup = Config.Bind("Rules", "ClaimOnPickup", true, "Unowned items (owner 0) become owned by the first player who picks them up.");
             FriendBuildsToOwner = Config.Bind("Rules", "FriendBuildsToOwner", true, "A part a friend attaches to your building (nearest owned part within Commands.UnclaimLinkDistance is yours, and you have them as a friend) becomes yours, so you can still remove it.");
-            InteractExemptTypes = Config.Bind("Rules", "InteractExemptTypes", "Door", "Comma-separated class names (incl. base classes) of structures anyone may interact with even if owned.");
+            InteractExemptTypes = Config.Bind("Rules", "InteractExemptTypes", "Door", "Comma-separated class names (incl. base classes) of structures anyone may use even if owned. Using means pressing buttons, and for doors also forcing them with a crowbar; it never allows dismantling. On doors only the open/close button is shared, not on/off or lock.");
 
             ZonesEnabled = Config.Bind("Zones", "Enabled", true, "Stop players building near someone else's base (see MinParts / Radius).");
             ZoneRadius = Config.Bind("Zones", "Radius", 250f, "Metres around a base's outermost parts where only the owner (and Shares friends) may build.");
@@ -352,6 +353,31 @@ namespace ItemProtection
                 : BlockStructureAction(what, hostId, target, null, honourExempt: false);
         }
 
+        /// <summary>
+        /// May InteractExemptTypes apply to this button press? On doors only to a normal open/close press, which the
+        /// game refuses when the door is locked or needs an access card. Not to on/off (switching a door off lets a
+        /// crowbar open it), the lock itself, or messages that set a state directly (these skip the lock check; the
+        /// stock client never sends them for doors). So whatever lock the owner builds keeps working.
+        /// </summary>
+        internal static bool UseIsShareable(Thing target, bool normalPress, int interactionId)
+        {
+            if (!(target is Door)) return true;
+            var list = target.Interactables;
+            return normalPress && list != null && interactionId >= 0 && interactionId < list.Count
+                && list[interactionId].Action == InteractableType.Open;
+        }
+
+        /// <summary>
+        /// May InteractExemptTypes apply to this tool use? Only to forcing a finished door with a crowbar (the game
+        /// refuses that while the door is locked or powered). Every other tool use changes or dismantles the thing.
+        /// </summary>
+        internal static bool ToolIsShareable(Thing target, Thing attacker, int handSlot)
+        {
+            if (!(target is Door door) || !door.IsStructureCompleted || !door.AllowInteraction) return false;
+            return attacker?.Slots != null && handSlot >= 0 && handSlot < attacker.Slots.Count
+                && attacker.Slots[handSlot]?.Get() is Crowbar;
+        }
+
         internal static void MaybeClaim(Thing item, Thing destination, long hostId)
         {
             // ResolveOwner, not IsRealOwner: a legacy owner (Brain ReferenceId) that maps to a real player is still
@@ -614,7 +640,8 @@ namespace ItemProtection
             var src = Thing.Find<Thing>(__instance.SourceId);
             if (dest == null) return true;
             // When InteractWith: Source is the acting human (or its held item) and Destination is the target.
-            return !Plugin.BlockStructureAction("Interact", hostId, dest, __instance.InteractWith ? src : null);
+            return !Plugin.BlockStructureAction("Interact", hostId, dest, __instance.InteractWith ? src : null,
+                Plugin.UseIsShareable(dest, __instance.InteractWith, __instance.InteractionId));
         }
     }
 
@@ -625,7 +652,8 @@ namespace ItemProtection
         {
             if (!GameManager.RunSimulation) return true;
             var t = Thing.Find<Thing>(__instance.InteractThingId);
-            return !Plugin.BlockStructureAction("RequestInteraction", hostId, t, null);
+            return !Plugin.BlockStructureAction("RequestInteraction", hostId, t, null,
+                Plugin.UseIsShareable(t, false, __instance.InteractionId));
         }
     }
 
@@ -642,7 +670,19 @@ namespace ItemProtection
             // Structures: deconstruct/weld/etc. Items: tools used on someone else's items.
             if (target is DynamicThing)
                 return !Plugin.BlockItemAction("AttackWith", hostId, target, attacker);
-            return !Plugin.BlockStructureAction("AttackWith", hostId, target, attacker);
+            return !Plugin.BlockStructureAction("AttackWith", hostId, target, attacker,
+                Plugin.ToolIsShareable(target, attacker, __instance.ActiveHandSlotId));
+        }
+    }
+
+    // Which access cards open a door or device. Without this anyone could give their own card access.
+    [HarmonyPatch(typeof(AccessChangeFromClient), nameof(AccessChangeFromClient.Process))]
+    internal static class P_AccessChange
+    {
+        static bool Prefix(AccessChangeFromClient __instance, long hostId)
+        {
+            if (!GameManager.RunSimulation) return true;
+            return !Plugin.BlockThingAction("AccessChange", hostId, Thing.Find<Thing>(__instance.ThingId));
         }
     }
 }
