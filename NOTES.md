@@ -39,6 +39,13 @@
 - The server console / SSUI / `serverrun` call `OnServer.SpawnDynamicThingMaxStack` directly, so they are not limited.
 - Prefabs are looked up by a hash of the exact name, so the allowed list is compared case-sensitively.
 
+## Explosives and tank connectors (`src/ExplosiveGuard.cs`)
+- `ItemExplosive` (mining charges, 5.3 m), `Dynamite` (4 m) and `Grenade` (4.3 m) all end in the static `Explosion.Explode(force, pos, radius, ...)`, which gets no source. `P_Explode` finds the explosive standing exactly at `pos` and judges by its owner. A suppressed charge is still used up.
+- Dropping one charge off a stack makes a new thing with owner 0, so `P_UseItemUser` + `P_DropExplosive` give it to the player who dropped it. Explosives still unowned fizzle near any owned structure.
+- `ExplosiveLinkMessage` is guarded, else a player could link their detonator to someone else's charge.
+- Wrenching a tank (`PortableAtmospherics.AttackWith`) attaches it to the connector in its cell on the server without a MoveToSlot message, so `P_Attack` checks the connector's owner (`BlockTankConnect`).
+- Not covered: deliberate over-pressure of `DynamicGasCanister` / `GasCanister` (up to 20 m), furnaces, rockets.
+
 ## Not guarded yet (ideas / TODO)
 - `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `SetTransferTargetMessage`, `AccessChangeFromClient`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
 - Ownership transfer (`/give`?) and a Launchpad GUI for friends (needs a client mod)

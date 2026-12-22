@@ -12,6 +12,9 @@ Clients do **not** need the mod - it only runs on the server.
 
 - **Building near someone else's base.** A base is a cluster of at least 20 walls/frames (roofs and floors are wall pieces) owned by one player. Nobody else may build or lay cable-gun runs within 250 m of it. Smaller clusters get no zone, so a griefer can't claim land by dropping a few frames.
 
+- **Connecting a tank to someone else's connector** (a loose tank wrenched onto their Portables Connector could drain their pipes).
+- **Blowing up someone else's buildings.** Mining charges, dynamite and grenades fizzle if another player's structure is within the blast plus 10 m. This does not protect your base from your own charges, or from friends you added. Over-pressured tanks are not covered.
+
 - **Spawning items for free.** The game lets any player type `thing spawn <item>` in the F3 console. Players can only spawn basic tools (`Spawning.AllowedItems`), 10 per hour, so someone who is stuck can still get a crowbar. Admins in `Spawning.AdminSteamIds` can spawn anything.
 
 ## Chat commands (no client mod needed)
@@ -60,6 +63,8 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Spawning.AdminSteamIds` | empty | Steam IDs that may spawn anything (no other bypass; `TrustedSteamIds` may too) |
 | `Spawning.AllowedItems` | basic tools | Exact item names everyone may spawn: `ItemCrowbar,ItemWrench,ItemScrewdriver,ItemWireCutters,ItemDrill,ItemAngleGrinder,ItemWeldingTorch,ItemPickaxe,ItemFlashlight,ItemDuctTape` |
 | `Spawning.ItemsPerHour` | 10 | Allowed items per player per hour |
+| `Explosives.Enabled` | true | Mining charges, dynamite and grenades fizzle near other players' structures |
+| `Explosives.SafeMargin` | 10 | Extra metres beyond the blast radius that must be free of other players' structures |
 
 Denials are logged as `DENIED ...` (or `[DRY-RUN] would deny ...`) in `BepInEx/LogOutput.log`. Repeated entries for a `Shares` owner are merged (`a:b;a:c` = `a:b,c`).
 

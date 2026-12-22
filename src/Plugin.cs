@@ -20,7 +20,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.7.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.8.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -28,9 +28,9 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, FriendBuildsToOwner, SpawnGuardEnabled;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, FriendBuildsToOwner, SpawnGuardEnabled, ExplosivesGuard;
         internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, DiscordInvite, SpawnAdmins, SpawnAllowedItems;
-        internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance;
+        internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin;
         internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
@@ -77,6 +77,9 @@ namespace ItemProtection
             SpawnAdmins = Config.Bind("Spawning", "AdminSteamIds", "", "Comma-separated Steam IDs that may spawn anything. Unlike General.TrustedSteamIds this does not bypass item/base protection. TrustedSteamIds may spawn anything too.");
             SpawnAllowedItems = Config.Bind("Spawning", "AllowedItems", "ItemCrowbar,ItemWrench,ItemScrewdriver,ItemWireCutters,ItemDrill,ItemAngleGrinder,ItemWeldingTorch,ItemPickaxe,ItemFlashlight,ItemDuctTape", "Item names everyone may spawn, so a stuck player can help themselves. Exact names, case-sensitive.");
             SpawnItemsPerHour = Config.Bind("Spawning", "ItemsPerHour", 10, "How many allowed items each player may spawn per hour (admins: no limit).");
+
+            ExplosivesGuard = Config.Bind("Explosives", "Enabled", true, "Mining charges, dynamite and grenades fizzle when another player's structure is within the blast radius + SafeMargin.");
+            ExplosivesMargin = Config.Bind("Explosives", "SafeMargin", 10f, "Extra metres around the blast (about 4-5 m) that must be free of other players' structures.");
 
             Config.SettingChanged += (s, e) => Reload();
             Reload();
@@ -559,7 +562,9 @@ namespace ItemProtection
             if (!GameManager.RunSimulation) return true;
             var child = Thing.Find<DynamicThing>(__instance.ChildId);
             if (child == null || child is Human) return true;
-            return !Plugin.BlockItemAction("MoveToWorld", hostId, child);
+            if (Plugin.BlockItemAction("MoveToWorld", hostId, child)) return false;
+            if (Plugin.Enabled.Value) ExplosiveGuard.Claim(child, Plugin.Actor(hostId));
+            return true;
         }
     }
 
@@ -633,6 +638,7 @@ namespace ItemProtection
             var attacker = Thing.Find(__instance.AttackParentId);
             var target = Thing.Find(__instance.TargetId);
             if (target == null || target is Human) return true;
+            if (ExplosiveGuard.BlockTankConnect(hostId, target, attacker)) return false;
             // Structures: deconstruct/weld/etc. Items: tools used on someone else's items.
             if (target is DynamicThing)
                 return !Plugin.BlockItemAction("AttackWith", hostId, target, attacker);
