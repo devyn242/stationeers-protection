@@ -19,7 +19,7 @@ Clients do **not** need the mod - it only runs on the server.
 | `/addfriend` | Add the player you are looking at (within ~10 m). `/addfriend <name>` adds an online player by name |
 | `/removefriend` | Remove the player you are looking at, or `/removefriend <name>` / `<#number from /friends>` / `<Steam ID>` |
 | `/unclaim` | Look at your building, type `/unclaim`, then `/unclaim confirm` within 30 s. Releases the whole connected building (only your parts) so it belongs to nobody |
-| `/help` | Shows the command list in a centre-screen popup (the game's "Server Announcement" box) |
+| `/help` | Shows the command list in a centre-screen popup (the game's "Server Announcement" box), with the Discord invite. Each player also gets it once automatically, the first time they join |
 | `/owner` | Look at a structure: tells you who owns it, and whether you're friends |
 | `/base` | Look at a building: shows how many walls/frames/roofs it has and whether it's protected yet (`Zones.MinParts`). Looking at nothing: tells you whether you're standing in someone's base zone and can build there |
 
@@ -37,6 +37,8 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `General.Friends` | empty | Written by `/addfriend` / `/removefriend` (same format as Shares, merged with it). Safe to edit by hand |
 | `Rules.FriendBuildsToOwner` | true | Parts a friend attaches to your building become yours |
 | `Commands.Enabled` | true | Chat commands on/off |
+| `Commands.WelcomePopup` | true | Show each player the help popup once. Players already shown are listed in `BepInEx/config/itemprotection.welcomed.txt` (delete a line and restart to show it again) |
+| `Commands.DiscordInvite` | `https://discord.gg/Xuk3mPzSjv` | Invite shown in both popups; empty = no Discord line |
 | `Commands.UnclaimLinkDistance` | 3 | `/unclaim` follows parts within this many metres of each other |
 | `General.LegacyOwners` | empty | `oldBrainId:steamId,...` for structures whose owner is an old brain id that no longer resolves (player has respawned since) |
 | `General.FailOpen` | true | Allow when the acting player can't be identified |

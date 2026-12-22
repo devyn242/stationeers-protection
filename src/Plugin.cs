@@ -20,7 +20,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.5.1")]
+    [BepInPlugin(Guid, "Item Protection", "0.6.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -28,8 +28,8 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, FriendBuildsToOwner;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, FriendBuildsToOwner;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, DiscordInvite;
         internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance;
         internal static ConfigEntry<int> ZoneMinParts;
 
@@ -69,6 +69,8 @@ namespace ItemProtection
             ZoneNotifyText = Config.Bind("Zones", "NotifyText", "You can't build this close to another player's base.", "Deny notice for building in someone else's base zone.");
 
             CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /owner, /base, /help.");
+            WelcomePopup = Config.Bind("Commands", "WelcomePopup", true, "Show each player the /help popup once, the first time they join. Players already shown are listed in itemprotection.welcomed.txt next to this file.");
+            DiscordInvite = Config.Bind("Commands", "DiscordInvite", "https://discord.gg/Xuk3mPzSjv", "Discord invite shown in /help and the welcome popup. Empty = no Discord line.");
             UnclaimLinkDistance = Config.Bind("Commands", "UnclaimLinkDistance", 3f, "/unclaim releases every part of yours within this many metres of another part of the building, starting from the one you look at.");
 
             Config.SettingChanged += (s, e) => Reload();
@@ -92,6 +94,8 @@ namespace ItemProtection
         internal static void Pulse()
         {
             BaseZones.Tick();
+            try { Welcome.Tick(); }
+            catch (Exception ex) { Log.LogWarning("Welcome popup failed: " + ex.Message); }
             if (Time.unscaledTime < _nextPoll) return;
             _nextPoll = Time.unscaledTime + 60f;
             try
@@ -282,12 +286,13 @@ namespace ItemProtection
         /// <summary>
         /// Centre-screen popup with an OK button on one client: the game's own AnnounceMessage (what the `announce`
         /// console command sends), whose client handler shows it in the ConfirmationPanel titled "Server Announcement".
+        /// Returns false if it could not be sent.
         /// </summary>
-        internal static void Popup(Client c, string text)
+        internal static bool Popup(Client c, string text)
         {
-            if (c == null || string.IsNullOrEmpty(text)) return;
-            try { NetworkServer.SendToClient(new AnnounceMessage { AnnounceText = text }, NetworkChannel.GeneralTraffic, c); }
-            catch (Exception ex) { Log.LogWarning("Popup failed: " + ex.Message); }
+            if (c == null || string.IsNullOrEmpty(text)) return false;
+            try { NetworkServer.SendToClient(new AnnounceMessage { AnnounceText = text }, NetworkChannel.GeneralTraffic, c); return true; }
+            catch (Exception ex) { Log.LogWarning("Popup failed: " + ex.Message); return false; }
         }
 
         /// <summary>Core check for an action on an item/container. Returns true if the action must be blocked.</summary>

@@ -31,6 +31,7 @@
 - Friend builds: `P_CreateStructure` / `P_PlaceCableRun` set the owner through `BaseZones.BuildOwner`. If the nearest owned structure within `UnclaimLinkDistance` of the build point (cable runs: origin or end) belongs to someone who has the builder as a friend, the new part gets that owner (log `FRIEND build: ...`). Otherwise the builder. Frame upgrades keep the frame's owner (game code), so a friend-built frame finished later stays the host's.
 - `/unclaim` floods out from the looked-at structure over the same owner's structures within `UnclaimLinkDistance`, sets `OwnerClientId = 0`, and rebuilds zones. Two-step confirm (30 s).
 - `/help` sends `AnnounceMessage` to the one client (what the game's `announce` command uses): the client shows it centre-screen in `ConfirmationPanel` with an OK button, title fixed to "Server Announcement".
+- Welcome popup (`src/Welcome.cs`): polls `NetworkBase.Clients` once a second from `Pulse`; 5 s after a client reaches `ClientState.Ready` (its `ClientReady` handshake, sent once the character exists and the world is loaded) it gets the help text plus a `/help` line. "Shown" means sent: the server can't see whether the player clicked OK.
 - `/owner` and `/base` only read. `/base` uses the cluster list from the last zone refresh (`BaseZones.FindCluster`, every cluster incl. ones under MinParts), so counts can lag up to `Zones.RefreshSeconds`. Counts only `Zones.CountTypes` parts (walls/frames), not pipes, cables or machines.
 
 ## Not guarded yet (ideas / TODO)

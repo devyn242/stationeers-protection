@@ -62,7 +62,7 @@ namespace ItemProtection
                     case "addfriend": AddFriend(c, arg); break;
                     case "removefriend": RemoveFriend(c, arg); break;
                     case "unclaim": Unclaim(c, arg); break;
-                    case "help": Help(c); break;
+                    case "help": Plugin.Popup(c, HelpText(welcome: false)); break;
                     case "owner": Owner(c); break;
                     case "base": Base(c); break;
                 }
@@ -77,10 +77,12 @@ namespace ItemProtection
 
         // ---------------- help ----------------
 
-        private static void Help(Client c)
+        /// <summary>Text of the /help popup. The one-time welcome version (Welcome.cs) also lists /help itself.</summary>
+        internal static string HelpText(bool welcome)
         {
-            Plugin.Popup(c,
-                "Item Protection commands (type in chat)\n\n" +
+            string discord = Plugin.DiscordInvite.Value.Trim();
+            return "Item Protection commands (type in chat)\n\n" +
+                (welcome ? "/help - show this list again\n" : "") +
                 "/friends - list your friends\n" +
                 "/addfriend - add the player you look at\n" +
                 "/addfriend <name> - add an online player by name\n" +
@@ -90,7 +92,8 @@ namespace ItemProtection
                 "/base - size and protection of the building you look at\n" +
                 "/unclaim - give up the building you look at (then /unclaim confirm)\n\n" +
                 "Friends can use your things and build in your base. A base of " + Math.Max(1, Plugin.ZoneMinParts.Value) +
-                "+ walls/frames/roofs is protected for " + Mathf.RoundToInt(Plugin.ZoneRadius.Value) + " m around it.");
+                "+ walls/frames/roofs is protected for " + Mathf.RoundToInt(Plugin.ZoneRadius.Value) + " m around it." +
+                (discord.Length > 0 ? "\n\nJoin our Discord: " + discord : "");
         }
 
         // ---------------- friends ----------------
