@@ -20,7 +20,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.8.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.9.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -68,7 +68,7 @@ namespace ItemProtection
             ZoneRefreshSeconds = Config.Bind("Zones", "RefreshSeconds", 30f, "How often the list of protected bases is rebuilt (min 5).");
             ZoneNotifyText = Config.Bind("Zones", "NotifyText", "You can't build this close to another player's base.", "Deny notice for building in someone else's base zone.");
 
-            CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /owner, /base, /help.");
+            CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /claim, /owner, /base, /help.");
             WelcomePopup = Config.Bind("Commands", "WelcomePopup", true, "Show each player the /help popup once, the first time they join. Players already shown are listed in itemprotection.welcomed.txt next to this file.");
             DiscordInvite = Config.Bind("Commands", "DiscordInvite", "https://discord.gg/Xuk3mPzSjv", "Discord invite shown in /help and the welcome popup. Empty = no Discord line.");
             UnclaimLinkDistance = Config.Bind("Commands", "UnclaimLinkDistance", 3f, "/unclaim releases every part of yours within this many metres of another part of the building, starting from the one you look at.");

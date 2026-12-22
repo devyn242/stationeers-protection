@@ -32,6 +32,8 @@
 - `/unclaim` floods out from the looked-at structure over the same owner's structures within `UnclaimLinkDistance`, sets `OwnerClientId = 0`, and rebuilds zones. Two-step confirm (30 s).
 - `/help` sends `AnnounceMessage` to the one client (what the game's `announce` command uses): the client shows it centre-screen in `ConfirmationPanel` with an OK button, title fixed to "Server Announcement".
 - Welcome popup (`src/Welcome.cs`): polls `NetworkBase.Clients` once a second from `Pulse`; 5 s after a client reaches `ClientState.Ready` (its `ClientReady` handshake, sent once the character exists and the world is loaded) it gets the help text plus a `/help` line. "Shown" means sent: the server can't see whether the player clicked OK.
+- `/owner`, `/claim` and `/unclaim item` find their target with a server-side raycast from the head towards the aim point (`RaycastThing`), falling back to the nearest-position method. The client sends a point 10 m ahead when the real hit is within ~2.2 m of the player, so up close only the raycast is accurate. `/base` and whole-building `/unclaim` still use nearest position.
+- `/claim` is refused when `BaseZones.LocalOwner` says the place is someone else's (nearest owned structure within `Zones.LinkDistance`, else a base zone). Friends count as someone else here.
 - `/owner` and `/base` only read. `/base` uses the cluster list from the last zone refresh (`BaseZones.FindCluster`, every cluster incl. ones under MinParts), so counts can lag up to `Zones.RefreshSeconds`. Counts only `Zones.CountTypes` parts (walls/frames), not pipes, cables or machines.
 
 ## Item spawning (`src/SpawnGuard.cs`)

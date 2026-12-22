@@ -16,7 +16,9 @@ namespace ItemProtection
     ///   /addfriend [name]            add the player you look at, or an online player by name
     ///   /removefriend [name|#|id]    remove the player you look at, or by name / list number / Steam ID
     ///   /unclaim [confirm]           release the whole connected building you look at (two steps)
-    ///   /owner                       who owns the structure you look at
+    ///   /unclaim item                release only the structure or loose item you look at
+    ///   /claim                       take ownership of the unowned structure or loose item you look at
+    ///   /owner                       who owns the structure or loose item you look at
     ///   /base                        size and protection of the building you look at (or the zone you stand in)
     ///
     /// The client sends chat text as-is (it does not treat "/" specially), so the server sees these as a normal
@@ -45,7 +47,7 @@ namespace ItemProtection
             string cmd = parts[0].ToLowerInvariant();
             string arg = parts.Length > 1 ? parts[1].Trim() : "";
             if (cmd != "friends" && cmd != "addfriend" && cmd != "removefriend" && cmd != "unclaim"
-                && cmd != "owner" && cmd != "base" && cmd != "help") return false;
+                && cmd != "claim" && cmd != "owner" && cmd != "base" && cmd != "help") return false;
 
             Client c = null;
             try { c = Client.Find(hostId); } catch { }
@@ -62,6 +64,7 @@ namespace ItemProtection
                     case "addfriend": AddFriend(c, arg); break;
                     case "removefriend": RemoveFriend(c, arg); break;
                     case "unclaim": Unclaim(c, arg); break;
+                    case "claim": Claim(c); break;
                     case "help": Plugin.Popup(c, HelpText(welcome: false)); break;
                     case "owner": Owner(c); break;
                     case "base": Base(c); break;
@@ -90,7 +93,9 @@ namespace ItemProtection
                 "/removefriend <name or #> - remove by name or list number\n" +
                 "/owner - who owns what you look at\n" +
                 "/base - size and protection of the building you look at\n" +
-                "/unclaim - give up the building you look at (then /unclaim confirm)\n\n" +
+                "/claim - claim the unowned thing you look at\n" +
+                "/unclaim item - give up only the thing you look at\n" +
+                "/unclaim - give up the whole building you look at (then /unclaim confirm)\n\n" +
                 "Friends can use your things and build in your base. A base of " + Math.Max(1, Plugin.ZoneMinParts.Value) +
                 "+ walls/frames/roofs is protected for " + Mathf.RoundToInt(Plugin.ZoneRadius.Value) + " m around it." +
                 (discord.Length > 0 ? "\n\nJoin our Discord: " + discord : "");
@@ -248,6 +253,39 @@ namespace ItemProtection
             return best != null ? best.OwnerClientId : 0;
         }
 
+        /// <summary>Things the commands may target: structures, and items nobody is wearing or holding. No creatures.</summary>
+        private static bool Targetable(Thing t) =>
+            t is Structure || (t is DynamicThing d && !(d is Entity) && d.RootParentHuman == null);
+
+        /// <summary>
+        /// The structure or loose item under the crosshair: first thing hit by a ray along the player's line of sight.
+        /// Null if the ray finds nothing, or something far from the point the client says it is aiming at.
+        /// </summary>
+        private static Thing RaycastThing(Human me)
+        {
+            if (!LookRay(me, out var eye, out var dir, out var aim)) return null;
+            float aimDist = (aim - eye).magnitude;
+            // The client only sends a real hit point between about 2 and 10 m; otherwise a point 10 m ahead.
+            bool realHit = aimDist < 9.5f;
+            Thing best = null; float bestDist = float.MaxValue;
+            foreach (var h in Physics.RaycastAll(eye, dir, LookRange, Physics.AllLayers, QueryTriggerInteraction.Ignore))
+            {
+                if (h.distance >= bestDist) continue;
+                var t = Thing.Find(h.collider);
+                if (t == null || !Targetable(t)) continue;
+                best = t; bestDist = h.distance;
+            }
+            return best != null && realHit && Mathf.Abs(bestDist - aimDist) > 1f ? null : best;
+        }
+
+        private static Thing LookedAtThing(Human me)
+        {
+            Thing t = null;
+            try { t = RaycastThing(me); } catch (Exception ex) { Plugin.Log.LogWarning("Look raycast failed: " + ex.Message); }
+            return t ?? LookedAtStructure(me);
+        }
+
+        /// <summary>Structure whose position is nearest to the aim point / line of sight (ignores loose items).</summary>
         private static Structure LookedAtStructure(Human me)
         {
             if (!LookRay(me, out var eye, out var dir, out var aim)) return null;
@@ -301,8 +339,8 @@ namespace ItemProtection
 
         private static void Owner(Client c)
         {
-            var t = LookedAtStructure(HumanOf(c));
-            if (t == null) { Plugin.Tell(c, "Look at a structure (within about 10 m) and try again."); return; }
+            var t = LookedAtThing(HumanOf(c));
+            if (t == null) { Plugin.Tell(c, "Look at a structure or item (within about 10 m) and try again."); return; }
             ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
             Plugin.Tell(c, owner == 0 ? "This " + ThingName(t) + " is not claimed by anyone."
                                       : "This " + ThingName(t) + " belongs to " + Whose(c, owner) + ".");
@@ -384,7 +422,8 @@ namespace ItemProtection
                 Plugin.Tell(c, "Unclaimed " + parts.Count + " part(s). The building now belongs to nobody.");
                 return;
             }
-            if (arg.Length > 0) { Plugin.Tell(c, "Usage: look at your building, type /unclaim, then /unclaim confirm."); return; }
+            if (arg.Equals("item", StringComparison.OrdinalIgnoreCase) || arg.Equals("this", StringComparison.OrdinalIgnoreCase)) { UnclaimOne(c); return; }
+            if (arg.Length > 0) { Plugin.Tell(c, "Usage: /unclaim item for just the thing you look at, or /unclaim for the whole building."); return; }
 
             var t = LookedAtStructure(HumanOf(c));
             if (t == null) { Plugin.Tell(c, "Look at a part of your building (within about 10 m) and try again."); return; }
@@ -396,7 +435,48 @@ namespace ItemProtection
             _pending[c.ClientId] = new PendingUnclaim { TargetId = t.ReferenceId, Owner = owner, Tick = now };
             Plugin.Tell(c, "This will unclaim " + count + " part(s): the whole connected building" +
                            (owner != c.ClientId ? " of " + NameOf(owner) : "") +
-                           ". Anyone will be able to use or take it apart. Type /unclaim confirm within 30 s.");
+                           ". Anyone will be able to use or take it apart. Type /unclaim confirm within 30 s, or /unclaim item for just the one part.");
+        }
+
+        /// <summary>Release one structure or loose item. No confirm step: the reply names it and /claim undoes it.</summary>
+        private static void UnclaimOne(Client c)
+        {
+            var t = LookedAtThing(HumanOf(c));
+            if (t == null) { Plugin.Tell(c, "Look at the thing you want to unclaim (within about 10 m) and try again."); return; }
+            string name = ThingName(t);
+            ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
+            if (owner == 0) { Plugin.Tell(c, "This " + name + " isn't claimed by anyone."); return; }
+            if (owner != c.ClientId && !Plugin.IsTrusted(c.ClientId)) { Plugin.Tell(c, "This " + name + " belongs to another player."); return; }
+            t.OwnerClientId = 0;
+            if (t is Structure) BaseZones.Reload();
+            Plugin.Log.LogInfo("UNCLAIM item: actor=" + c.ClientId + " owner=" + owner + " " + t.GetType().Name + "#" + t.ReferenceId);
+            Plugin.Tell(c, "Unclaimed this " + name + ": anyone can use it, take it or take it apart. " +
+                           (t.Slots != null && t.Slots.Count > 0 ? "Things of yours inside it stay yours. " : "") + "Look at it and type /claim to undo.");
+        }
+
+        /// <summary>
+        /// Take one unowned structure or loose item. Refused next to or inside somebody else's base, so a part its owner
+        /// released for everyone to use (a shared locker) can't be taken over and locked by a visitor.
+        /// </summary>
+        private static void Claim(Client c)
+        {
+            var t = LookedAtThing(HumanOf(c));
+            if (t == null) { Plugin.Tell(c, "Look at the thing you want to claim (within about 10 m) and try again."); return; }
+            string name = ThingName(t);
+            ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
+            if (owner == c.ClientId) { Plugin.Tell(c, "This " + name + " is already yours."); return; }
+            if (owner != 0) { Plugin.Tell(c, "This " + name + " belongs to " + Whose(c, owner) + "."); return; }
+            if (!Plugin.IsTrusted(c.ClientId))
+            {
+                Vector3 p;
+                try { p = t.ThingTransformPosition; } catch { p = t.Position; }
+                ulong other = BaseZones.LocalOwner(p, c.ClientId);
+                if (other != 0) { Plugin.Tell(c, "You can't claim this " + name + ": it is at " + NameOf(other) + "'s base."); return; }
+            }
+            t.OwnerClientId = c.ClientId;
+            if (t is Structure) BaseZones.Reload();
+            Plugin.Log.LogInfo("CLAIM: actor=" + c.ClientId + " " + t.GetType().Name + "#" + t.ReferenceId);
+            Plugin.Tell(c, "This " + name + " is now yours.");
         }
 
         /// <summary>

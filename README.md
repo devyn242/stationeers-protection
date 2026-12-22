@@ -24,8 +24,10 @@ Clients do **not** need the mod - it only runs on the server.
 | `/addfriend` | Add the player you are looking at (within ~10 m). `/addfriend <name>` adds an online player by name |
 | `/removefriend` | Remove the player you are looking at, or `/removefriend <name>` / `<#number from /friends>` / `<Steam ID>` |
 | `/unclaim` | Look at your building, type `/unclaim`, then `/unclaim confirm` within 30 s. Releases the whole connected building (only your parts) so it belongs to nobody |
+| `/unclaim item` | Releases only the structure or loose item you look at, e.g. one locker everyone may use. Your own things inside it stay yours. `/claim` undoes it |
+| `/claim` | Take ownership of the unowned structure or loose item you look at. Doesn't work at someone else's base |
 | `/help` | Shows the command list in a centre-screen popup (the game's "Server Announcement" box), with the Discord invite. Each player also gets it once automatically, the first time they join |
-| `/owner` | Look at a structure: tells you who owns it, and whether you're friends |
+| `/owner` | Look at a structure or loose item: tells you who owns it, and whether you're friends |
 | `/base` | Look at a building: shows how many walls/frames/roofs it has and whether it's protected yet (`Zones.MinParts`). Looking at nothing: tells you whether you're standing in someone's base zone and can build there |
 
 Friends are one-way: adding someone lets them use your things and build in your base zone, not the other way round. Anything a friend attaches to your building (nearest owned part within 3 m is yours) becomes yours, so you can still remove it (`Rules.FriendBuildsToOwner`). Commands are private: other players don't see them, and replies come as a private `Server:` line.

@@ -238,6 +238,41 @@ namespace ItemProtection
             return nearestOwner;
         }
 
+        /// <summary>
+        /// Player other than `actor` whose place `p` is, or 0: the owner of the nearest owned structure within
+        /// Zones.LinkDistance, else of a base zone covering `p` (unless `p` is also in the actor's own zone).
+        /// Friends are "others" here: being allowed to use a base doesn't make its parts yours.
+        /// </summary>
+        internal static ulong LocalOwner(Vector3 p, ulong actor)
+        {
+            float link = Mathf.Max(1f, Plugin.ZoneLinkDistance.Value);
+            float best = link * link;
+            ulong nearest = 0;
+            GridController.AllStructuresPool.ForEach(s =>
+            {
+                if (s == null) return;
+                Vector3 sp;
+                try { sp = s.ThingTransformPosition; } catch { return; }
+                float d = (sp - p).sqrMagnitude;
+                if (d > best) return;
+                ulong o = Plugin.ResolveOwner(s.OwnerClientId);
+                if (o == 0) return;
+                best = d; nearest = o;
+            });
+            if (nearest != 0) return nearest == actor ? 0 : nearest;
+
+            if (!Plugin.ZonesEnabled.Value) return 0;
+            float r2 = Plugin.ZoneRadius.Value * Plugin.ZoneRadius.Value;
+            ulong other = 0;
+            foreach (var z in _zones)
+            {
+                if (SqrDistanceToBox(p, z.Min, z.Max) > r2) continue;
+                if (z.Owner == actor) return 0;
+                if (other == 0) other = z.Owner;
+            }
+            return other;
+        }
+
         internal static Vector3 ToWorld(Grid3 g) => GridController.World != null ? GridController.World.LocalToWorld(g) : g.ToVector3();
 
         /// <summary>True = block building at these points.</summary>
