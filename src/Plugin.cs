@@ -29,8 +29,8 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, FriendBuildsToOwner, SpawnGuardEnabled, ExplosivesGuard;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, DiscordInvite, SpawnAdmins, SpawnAllowedItems;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, FriendBuildsToOwner, SpawnGuardEnabled, ExplosivesGuard;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems;
         internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin;
         internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour;
 
@@ -71,6 +71,8 @@ namespace ItemProtection
 
             CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /claim, /public, /private, /owner, /base, /help.");
             WelcomePopup = Config.Bind("Commands", "WelcomePopup", true, "Show each player the /help popup once, the first time they join. Players already shown are listed in itemprotection.welcomed.txt next to this file.");
+            PublicRename = Config.Bind("Commands", "PublicRename", true, "/public puts \"PUBLIC - \" in front of the name shown when looking at it; /private takes it off again.");
+            PublicColor = Config.Bind("Commands", "PublicColor", "Green", "/public paints it this colour; /private puts the old colour back. Blue, Gray, Green, Orange, Red, Yellow, White, Black, Brown, Khaki, Pink or Purple. Empty = don't paint.");
             DiscordInvite = Config.Bind("Commands", "DiscordInvite", "https://discord.gg/Xuk3mPzSjv", "Discord invite shown in /help and the welcome popup. Empty = no Discord line.");
             UnclaimLinkDistance = Config.Bind("Commands", "UnclaimLinkDistance", 3f, "/unclaim releases every part of yours within this many metres of another part of the building, starting from the one you look at.");
 

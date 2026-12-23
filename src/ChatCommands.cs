@@ -480,6 +480,7 @@ namespace ItemProtection
             bool was = PublicThings.IsPublic(s);
             if (was == on) { Plugin.Tell(c, "This " + name + " is already " + (on ? "public." : "private.")); return; }
             if (!PublicThings.Set(s, on)) { Plugin.Tell(c, "Could not save that, sorry. The server log has details."); return; }
+            if (!on) name = ThingName(s); // without the PUBLIC mark
             if (!on) PublicThings.ReleaseContents(s); // other players' things inside become the locker owner's to take
             Plugin.Log.LogInfo((on ? "PUBLIC: " : "PRIVATE: ") + "actor=" + c.ClientId + " owner=" + owner + " " + s.GetType().Name + "#" + s.ReferenceId);
             Plugin.Tell(c, on
