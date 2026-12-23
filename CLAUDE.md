@@ -20,7 +20,7 @@ Server-side BepInEx 5 plugin for a Stationeers dedicated server (SSUI v6, game 0
 - `git pull` on `main` before starting. Do your work on a new branch and merge it through a pull request; never force-push `main`.
 - Bump the version in `[BepInPlugin]` (`src/Plugin.cs`) for every build that goes on the server, and only deploy commits that are already pushed to `main`.
 
-## Current state (2026-12-22)
-- `main` is the only live branch. `review-and-more-guards`, `base-zones` and `friends-commands` are fully merged; don't build on them.
-- Version 0.6.0 (46f4a85) was installed on the live server on 2026-12-22. Protection is ENFORCING (`DryRun = false`).
+## Current state (2026-12-23)
+- `main` is the only live branch. All other branches so far are fully merged; don't build on them.
+- Version 0.9.0 (f12dc54) was installed on the live server on 2026-12-23. Protection is ENFORCING (`DryRun = false`).
 - To deploy changes, follow "Deploy to the live server" in `CLAUDE.local.md` (only on the server owner's machine).
