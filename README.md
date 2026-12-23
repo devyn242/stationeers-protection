@@ -26,7 +26,9 @@ Clients do **not** need the mod - it only runs on the server.
 | `/addfriend` | Add the player you are looking at (within ~10 m). `/addfriend <name>` adds an online player by name |
 | `/removefriend` | Remove the player you are looking at, or `/removefriend <name>` / `<#number from /friends>` / `<Steam ID>` |
 | `/unclaim` | Look at your building, type `/unclaim`, then `/unclaim confirm` within 30 s. Releases the whole connected building (only your parts) so it belongs to nobody |
-| `/unclaim item` | Releases only the structure or loose item you look at, e.g. one locker everyone may use. Your own things inside it stay yours. `/claim` undoes it |
+| `/public` | Look at your locker or machine: everyone can open it, use it, and take or put things in it, but only you and your friends can dismantle it or change its settings or lock. What's inside is free for anyone to take. Not for doors (already usable by all) or tank connectors |
+| `/private` | Stop sharing it. Everything still inside is yours to take |
+| `/unclaim item` | Releases only the structure or loose item you look at, so anyone can use **and dismantle** it. Your own things inside it stay yours. `/claim` undoes it |
 | `/claim` | Take ownership of the unowned structure or loose item you look at. Doesn't work at someone else's base |
 | `/help` | Shows the command list in a centre-screen popup (the game's "Server Announcement" box), with the Discord invite. Each player also gets it once automatically, the first time they join |
 | `/owner` | Look at a structure or loose item: tells you who owns it, and whether you're friends |

@@ -21,7 +21,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.9.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.10.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -69,7 +69,7 @@ namespace ItemProtection
             ZoneRefreshSeconds = Config.Bind("Zones", "RefreshSeconds", 30f, "How often the list of protected bases is rebuilt (min 5).");
             ZoneNotifyText = Config.Bind("Zones", "NotifyText", "You can't build this close to another player's base.", "Deny notice for building in someone else's base zone.");
 
-            CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /claim, /owner, /base, /help.");
+            CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /claim, /public, /private, /owner, /base, /help.");
             WelcomePopup = Config.Bind("Commands", "WelcomePopup", true, "Show each player the /help popup once, the first time they join. Players already shown are listed in itemprotection.welcomed.txt next to this file.");
             DiscordInvite = Config.Bind("Commands", "DiscordInvite", "https://discord.gg/Xuk3mPzSjv", "Discord invite shown in /help and the welcome popup. Empty = no Discord line.");
             UnclaimLinkDistance = Config.Bind("Commands", "UnclaimLinkDistance", 3f, "/unclaim releases every part of yours within this many metres of another part of the building, starting from the one you look at.");
@@ -214,8 +214,9 @@ namespace ItemProtection
             return false;
         }
 
-        /// <summary>Returns the foreign owner blocking `actor` from touching `t` (checking containing parents too), or 0.</summary>
-        internal static ulong ForeignOwner(Thing t, ulong actor)
+        /// <summary>Returns the foreign owner blocking `actor` from touching `t` (checking containing parents too), or 0.
+        /// Things inside a public structure (/public) are free to use; `publicOk` = the public structure itself is too.</summary>
+        internal static ulong ForeignOwner(Thing t, ulong actor, bool publicOk = false)
         {
             int guard = 0;
             Thing cur = t;
@@ -227,6 +228,7 @@ namespace ItemProtection
                     if (!Allowed(cur.OwnerClientId, actor)) return cur.OwnerClientId;
                     break;
                 }
+                if ((publicOk || !ReferenceEquals(cur, t)) && PublicThings.IsPublic(cur)) return 0;
                 if (!Allowed(cur.OwnerClientId, actor)) return ResolveOwner(cur.OwnerClientId);
                 var dt = cur as DynamicThing;
                 cur = dt?.ParentSlot?.Parent;
@@ -322,20 +324,20 @@ namespace ItemProtection
             }
             if (ProtectPlacing.Value && destination != null)
             {
-                ulong o = ForeignOwner(destination, actor);
+                ulong o = ForeignOwner(destination, actor, publicOk: true);
                 if (o != 0) return Deny(what + "(place)", actor, destination, o);
             }
             return false;
         }
 
-        internal static bool BlockStructureAction(string what, long hostId, Thing target, Thing actorHint, bool honourExempt = true)
+        internal static bool BlockStructureAction(string what, long hostId, Thing target, Thing actorHint, bool honourExempt = true, bool publicOk = false)
         {
             if (!Enabled.Value || !ProtectStructures.Value || target == null) return false;
             ulong actor = Actor(hostId, actorHint, target);
             if (actor == 0) return !FailOpen.Value && Deny(what + "(unknown actor)", 0, target, 0);
             if (_trusted.Contains(actor)) return false;
             if (honourExempt && IsExempt(target)) return false;
-            ulong o = ForeignOwner(target, actor);
+            ulong o = ForeignOwner(target, actor, publicOk);
             if (o != 0) return Deny(what, actor, target, o);
             return false;
         }
@@ -365,6 +367,20 @@ namespace ItemProtection
             var list = target.Interactables;
             return normalPress && list != null && interactionId >= 0 && interactionId < list.Count
                 && list[interactionId].Action == InteractableType.Open;
+        }
+
+        /// <summary>The interactable a message refers to, or null.</summary>
+        internal static Interactable InteractableOf(Thing t, int id) =>
+            t?.Interactables != null && id >= 0 && id < t.Interactables.Count ? t.Interactables[id] : null;
+
+        /// <summary>
+        /// May this press be done by anyone on a public structure? Everything except its lock, which stays the owner's.
+        /// Doors have their own rules (UseIsShareable).
+        /// </summary>
+        internal static bool PublicPress(Thing t, int id)
+        {
+            var i = InteractableOf(t, id);
+            return i != null && i.Action != InteractableType.Lock && !(t is Door);
         }
 
         /// <summary>
@@ -556,6 +572,7 @@ namespace ItemProtection
             var child = Thing.Find<DynamicThing>(__instance.ChildId);
             var parent = Thing.Find<Thing>(__instance.ParentId);
             if (child == null || parent == null || child is Human) return true;
+            PublicThings.Release(child);
             if (Plugin.BlockItemAction("MoveToSlot", hostId, child, null, parent)) return false;
             Plugin.MaybeClaim(child, parent, hostId);
             return true;
@@ -572,8 +589,11 @@ namespace ItemProtection
             var p2 = Thing.Find<Thing>(__instance.ThingId2);
             if (p1 == null || p2 == null) return true;
             Thing i1 = SlotOccupant(p1, __instance.SlotId1), i2 = SlotOccupant(p2, __instance.SlotId2);
+            bool free1 = PublicThings.Release(i1), free2 = PublicThings.Release(i2);
             if (i1 != null && Plugin.BlockItemAction("SwapSlots", hostId, i1, null, p2)) return false;
             if (i2 != null && Plugin.BlockItemAction("SwapSlots", hostId, i2, null, p1)) return false;
+            if (free1) Plugin.MaybeClaim(i1, p2, hostId); // taken out of a public container
+            if (free2) Plugin.MaybeClaim(i2, p1, hostId);
             return true;
         }
         static Thing SlotOccupant(Thing parent, int slot) =>
@@ -588,6 +608,7 @@ namespace ItemProtection
             if (!GameManager.RunSimulation) return true;
             var child = Thing.Find<DynamicThing>(__instance.ChildId);
             if (child == null || child is Human) return true;
+            PublicThings.Release(child);
             if (Plugin.BlockItemAction("MoveToWorld", hostId, child)) return false;
             if (Plugin.Enabled.Value) ExplosiveGuard.Claim(child, Plugin.Actor(hostId));
             return true;
@@ -602,6 +623,8 @@ namespace ItemProtection
             if (!GameManager.RunSimulation) return true;
             var parent = Thing.Find<Thing>(__instance.ParentItemId);
             var child = Thing.Find<Thing>(__instance.ChildItemId);
+            PublicThings.Release(child);
+            PublicThings.Release(parent);
             if (child != null && Plugin.BlockItemAction("Merge", hostId, child, null, parent)) return false;
             if (parent != null && Plugin.BlockItemAction("Merge", hostId, parent, child)) return false;
             return true;
@@ -615,6 +638,7 @@ namespace ItemProtection
         {
             if (!GameManager.RunSimulation) return true;
             var t = Thing.Find<Thing>(__instance.ReferenceId);
+            PublicThings.Release(t);
             return !Plugin.BlockItemAction("UseStackable", hostId, t);
         }
     }
@@ -626,7 +650,7 @@ namespace ItemProtection
         {
             if (!GameManager.RunSimulation) return true;
             var t = Thing.Find<Thing>(__instance.ThingId1);
-            return !Plugin.BlockStructureAction("SortContents", hostId, t, null);
+            return !Plugin.BlockStructureAction("SortContents", hostId, t, null, publicOk: true);
         }
     }
 
@@ -640,8 +664,14 @@ namespace ItemProtection
             var src = Thing.Find<Thing>(__instance.SourceId);
             if (dest == null) return true;
             // When InteractWith: Source is the acting human (or its held item) and Destination is the target.
-            return !Plugin.BlockStructureAction("Interact", hostId, dest, __instance.InteractWith ? src : null,
-                Plugin.UseIsShareable(dest, __instance.InteractWith, __instance.InteractionId));
+            PublicThings.Release(dest);
+            if (Plugin.BlockStructureAction("Interact", hostId, dest, __instance.InteractWith ? src : null,
+                Plugin.UseIsShareable(dest, __instance.InteractWith, __instance.InteractionId),
+                Plugin.PublicPress(dest, __instance.InteractionId))) return false;
+            // Clicking a slot takes, swaps or stacks what is in it, without any MoveToSlot message.
+            var taken = __instance.InteractWith ? Plugin.InteractableOf(dest, __instance.InteractionId)?.Slot?.Get() : null;
+            if (taken != null && PublicThings.Release(taken)) Plugin.MaybeClaim(taken, src, hostId);
+            return true;
         }
     }
 
@@ -653,7 +683,8 @@ namespace ItemProtection
             if (!GameManager.RunSimulation) return true;
             var t = Thing.Find<Thing>(__instance.InteractThingId);
             return !Plugin.BlockStructureAction("RequestInteraction", hostId, t, null,
-                Plugin.UseIsShareable(t, false, __instance.InteractionId));
+                Plugin.UseIsShareable(t, false, __instance.InteractionId),
+                Plugin.PublicPress(t, __instance.InteractionId));
         }
     }
 

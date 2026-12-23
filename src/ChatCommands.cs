@@ -4,6 +4,7 @@ using Assets.Scripts;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
 using Assets.Scripts.Objects.Entities;
+using Assets.Scripts.Objects.Structures;
 using HarmonyLib;
 using UnityEngine;
 
@@ -17,6 +18,7 @@ namespace ItemProtection
     ///   /removefriend [name|#|id]    remove the player you look at, or by name / list number / Steam ID
     ///   /unclaim [confirm]           release the whole connected building you look at (two steps)
     ///   /unclaim item                release only the structure or loose item you look at
+    ///   /public, /private            let everyone use the structure you look at (it stays yours), or stop that
     ///   /claim                       take ownership of the unowned structure or loose item you look at
     ///   /owner                       who owns the structure or loose item you look at
     ///   /base                        size and protection of the building you look at (or the zone you stand in)
@@ -47,7 +49,7 @@ namespace ItemProtection
             string cmd = parts[0].ToLowerInvariant();
             string arg = parts.Length > 1 ? parts[1].Trim() : "";
             if (cmd != "friends" && cmd != "addfriend" && cmd != "removefriend" && cmd != "unclaim"
-                && cmd != "claim" && cmd != "owner" && cmd != "base" && cmd != "help") return false;
+                && cmd != "claim" && cmd != "public" && cmd != "private" && cmd != "owner" && cmd != "base" && cmd != "help") return false;
 
             Client c = null;
             try { c = Client.Find(hostId); } catch { }
@@ -65,6 +67,8 @@ namespace ItemProtection
                     case "removefriend": RemoveFriend(c, arg); break;
                     case "unclaim": Unclaim(c, arg); break;
                     case "claim": Claim(c); break;
+                    case "public": SetPublic(c, true); break;
+                    case "private": SetPublic(c, false); break;
                     case "help": Plugin.Popup(c, HelpText(welcome: false)); break;
                     case "owner": Owner(c); break;
                     case "base": Base(c); break;
@@ -93,6 +97,8 @@ namespace ItemProtection
                 "/removefriend <name or #> - remove by name or list number\n" +
                 "/owner - who owns what you look at\n" +
                 "/base - size and protection of the building you look at\n" +
+                "/public - let everyone use your locker or machine (only you can dismantle it)\n" +
+                "/private - stop sharing it\n" +
                 "/claim - claim the unowned thing you look at\n" +
                 "/unclaim item - give up only the thing you look at\n" +
                 "/unclaim - give up the whole building you look at (then /unclaim confirm)\n\n" +
@@ -343,7 +349,8 @@ namespace ItemProtection
             if (t == null) { Plugin.Tell(c, "Look at a structure or item (within about 10 m) and try again."); return; }
             ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
             Plugin.Tell(c, owner == 0 ? "This " + ThingName(t) + " is not claimed by anyone."
-                                      : "This " + ThingName(t) + " belongs to " + Whose(c, owner) + ".");
+                                      : "This " + ThingName(t) + " belongs to " + Whose(c, owner) + "." +
+                                      (PublicThings.IsPublic(t) ? " It is public: anyone can use it, but not dismantle it." : ""));
         }
 
         private static void Base(Client c)
@@ -415,7 +422,7 @@ namespace ItemProtection
                     return;
                 }
                 var parts = ConnectedBuilding(target, p.Owner);
-                foreach (var s in parts) { try { s.OwnerClientId = 0; } catch { } }
+                foreach (var s in parts) { try { if (PublicThings.IsPublic(s)) PublicThings.Set(s, false); s.OwnerClientId = 0; } catch { } }
                 BaseZones.Reload(); // rebuild zones on the next tick
                 Plugin.Log.LogInfo("UNCLAIM: actor=" + c.ClientId + " owner=" + p.Owner + " parts=" + parts.Count +
                                    " from " + target.GetType().Name + "#" + target.ReferenceId);
@@ -447,11 +454,37 @@ namespace ItemProtection
             ulong owner = Plugin.ResolveOwner(t.OwnerClientId);
             if (owner == 0) { Plugin.Tell(c, "This " + name + " isn't claimed by anyone."); return; }
             if (owner != c.ClientId && !Plugin.IsTrusted(c.ClientId)) { Plugin.Tell(c, "This " + name + " belongs to another player."); return; }
+            if (t is Structure st && PublicThings.IsPublic(st)) PublicThings.Set(st, false);
             t.OwnerClientId = 0;
             if (t is Structure) BaseZones.Reload();
             Plugin.Log.LogInfo("UNCLAIM item: actor=" + c.ClientId + " owner=" + owner + " " + t.GetType().Name + "#" + t.ReferenceId);
-            Plugin.Tell(c, "Unclaimed this " + name + ": anyone can use it, take it or take it apart. " +
+            Plugin.Tell(c, "Unclaimed this " + name + ": anyone can use it, take it or take it apart. (To share it but keep it yours, use /public instead.) " +
                            (t.Slots != null && t.Slots.Count > 0 ? "Things of yours inside it stay yours. " : "") + "Look at it and type /claim to undo.");
+        }
+
+        /// <summary>Share the structure under the crosshair with everyone (still owned and protected), or stop sharing.</summary>
+        private static void SetPublic(Client c, bool on)
+        {
+            var t = LookedAtThing(HumanOf(c));
+            // Looking into an open locker hits the items inside: mean the locker.
+            for (int i = 0; i < 16 && t is DynamicThing d && d.ParentSlot?.Parent != null; i++) t = d.ParentSlot.Parent;
+            string cmd = on ? "/public" : "/private";
+            if (t == null) { Plugin.Tell(c, "Look at a locker or machine of yours (within about 10 m) and type " + cmd + "."); return; }
+            string name = ThingName(t);
+            if (!(t is Structure s)) { Plugin.Tell(c, cmd + " works on lockers and machines, not on loose items like this " + name + ". Use /unclaim item to give an item away."); return; }
+            ulong owner = Plugin.ResolveOwner(s.OwnerClientId);
+            if (owner == 0) { Plugin.Tell(c, "This " + name + " isn't claimed by anyone, so everyone can already use it. /claim it first."); return; }
+            if (owner != c.ClientId && !Plugin.IsTrusted(c.ClientId)) { Plugin.Tell(c, "This " + name + " belongs to another player."); return; }
+            if (on && s is Door) { Plugin.Tell(c, "Everyone can already use doors. Only you and your friends can dismantle them or change their locks."); return; }
+            if (on && s is IPortablesConnector) { Plugin.Tell(c, "A " + name + " can't be made public."); return; }
+            bool was = PublicThings.IsPublic(s);
+            if (was == on) { Plugin.Tell(c, "This " + name + " is already " + (on ? "public." : "private.")); return; }
+            if (!PublicThings.Set(s, on)) { Plugin.Tell(c, "Could not save that, sorry. The server log has details."); return; }
+            if (!on) PublicThings.ReleaseContents(s); // other players' things inside become the locker owner's to take
+            Plugin.Log.LogInfo((on ? "PUBLIC: " : "PRIVATE: ") + "actor=" + c.ClientId + " owner=" + owner + " " + s.GetType().Name + "#" + s.ReferenceId);
+            Plugin.Tell(c, on
+                ? "This " + name + " is now public: anyone can use it and take what's inside, but only you and your friends can dismantle it. /private to undo."
+                : "This " + name + " is private again. Everything still inside is yours to take.");
         }
 
         /// <summary>
