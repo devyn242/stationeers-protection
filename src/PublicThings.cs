@@ -152,7 +152,7 @@ namespace ItemProtection
             foreach (var slot in container.Slots) { var o = slot?.Get(); if (o != null) Disown(o, 0); }
         }
 
-        private static void Disown(Thing t, int depth)
+        internal static void Disown(Thing t, int depth)
         {
             if (t is Entity || depth > 8) return;
             if (t.OwnerClientId != 0) t.OwnerClientId = 0;

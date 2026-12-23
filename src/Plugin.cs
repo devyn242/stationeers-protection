@@ -21,7 +21,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.10.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.11.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -29,9 +29,9 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, FriendBuildsToOwner, SpawnGuardEnabled, ExplosivesGuard;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems;
-        internal static ConfigEntry<float> ZoneRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, ExplosivesGuard;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems;
+        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin;
         internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
@@ -69,6 +69,9 @@ namespace ItemProtection
             ZoneRefreshSeconds = Config.Bind("Zones", "RefreshSeconds", 30f, "How often the list of protected bases is rebuilt (min 5).");
             ZoneNotifyText = Config.Bind("Zones", "NotifyText", "You can't build this close to another player's base.", "Deny notice for building in someone else's base zone.");
 
+            NoDropRadius = Config.Bind("Zones", "NoDropRadius", 50f, "Other players can't drop, throw or place loose items inside a protected base or within this many metres of it. Friends can; letting go of a dragged tank or crate always works. 0 = off.");
+            NoDropNotifyText = Config.Bind("Zones", "NoDropNotifyText", "You can't drop things in or near another player's base.", "Deny notice for dropping something there.");
+            BaseOwnerPickup = Config.Bind("Zones", "OwnerPickup", true, "A base owner may take loose items other players left lying in or right beside (LinkDistance) their protected base.");
             CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /claim, /public, /private, /owner, /base, /help.");
             WelcomePopup = Config.Bind("Commands", "WelcomePopup", true, "Show each player the /help popup once, the first time they join. Players already shown are listed in itemprotection.welcomed.txt next to this file.");
             PublicRename = Config.Bind("Commands", "PublicRename", true, "/public puts \"PUBLIC - \" in front of the name shown when looking at it; /private takes it off again.");
@@ -575,6 +578,7 @@ namespace ItemProtection
             var parent = Thing.Find<Thing>(__instance.ParentId);
             if (child == null || parent == null || child is Human) return true;
             PublicThings.Release(child);
+            BaseZones.ReleaseLitter(hostId, child);
             if (Plugin.BlockItemAction("MoveToSlot", hostId, child, null, parent)) return false;
             Plugin.MaybeClaim(child, parent, hostId);
             return true;
@@ -612,6 +616,7 @@ namespace ItemProtection
             if (child == null || child is Human) return true;
             PublicThings.Release(child);
             if (Plugin.BlockItemAction("MoveToWorld", hostId, child)) return false;
+            if (BaseZones.BlockDrop(hostId, child, __instance.IsPrecisionPlacement ? __instance.Position : (UnityEngine.Vector3?)null)) return false;
             if (Plugin.Enabled.Value) ExplosiveGuard.Claim(child, Plugin.Actor(hostId));
             return true;
         }
@@ -627,6 +632,7 @@ namespace ItemProtection
             var child = Thing.Find<Thing>(__instance.ChildItemId);
             PublicThings.Release(child);
             PublicThings.Release(parent);
+            BaseZones.ReleaseLitter(hostId, child as DynamicThing);
             if (child != null && Plugin.BlockItemAction("Merge", hostId, child, null, parent)) return false;
             if (parent != null && Plugin.BlockItemAction("Merge", hostId, parent, child)) return false;
             return true;

@@ -4,6 +4,7 @@ using Assets.Scripts;
 using Assets.Scripts.GridSystem;
 using Assets.Scripts.Networking;
 using Assets.Scripts.Objects;
+using Assets.Scripts.Objects.Entities;
 using HarmonyLib;
 using UnityEngine;
 
@@ -191,11 +192,12 @@ namespace ItemProtection
         /// Owner of a foreign base whose zone covers `p`, or 0. A point inside the actor's own zone (or the zone of
         /// someone who shares with them) is never blocked, so neighbours whose zones overlap can both keep building.
         /// </summary>
-        internal static ulong ForeignZoneOwner(Vector3 p, ulong actor)
+        internal static ulong ForeignZoneOwner(Vector3 p, ulong actor) => ForeignZoneOwner(p, actor, Plugin.ZoneRadius.Value);
+
+        private static ulong ForeignZoneOwner(Vector3 p, ulong actor, float r)
         {
             var zones = _zones;
             if (zones.Count == 0) return 0;
-            float r = Plugin.ZoneRadius.Value;
             float r2 = r * r;
             ulong foreign = 0;
             foreach (var z in zones)
@@ -245,6 +247,24 @@ namespace ItemProtection
         /// </summary>
         internal static ulong LocalOwner(Vector3 p, ulong actor)
         {
+            ulong nearest = NearestOwner(p);
+            if (nearest != 0) return nearest == actor ? 0 : nearest;
+
+            if (!Plugin.ZonesEnabled.Value) return 0;
+            float r2 = Plugin.ZoneRadius.Value * Plugin.ZoneRadius.Value;
+            ulong other = 0;
+            foreach (var z in _zones)
+            {
+                if (SqrDistanceToBox(p, z.Min, z.Max) > r2) continue;
+                if (z.Owner == actor) return 0;
+                if (other == 0) other = z.Owner;
+            }
+            return other;
+        }
+
+        /// <summary>Owner of the nearest owned structure within Zones.LinkDistance of `p`, or 0.</summary>
+        private static ulong NearestOwner(Vector3 p)
+        {
             float link = Mathf.Max(1f, Plugin.ZoneLinkDistance.Value);
             float best = link * link;
             ulong nearest = 0;
@@ -259,18 +279,53 @@ namespace ItemProtection
                 if (o == 0) return;
                 best = d; nearest = o;
             });
-            if (nearest != 0) return nearest == actor ? 0 : nearest;
+            return nearest;
+        }
 
-            if (!Plugin.ZonesEnabled.Value) return 0;
-            float r2 = Plugin.ZoneRadius.Value * Plugin.ZoneRadius.Value;
-            ulong other = 0;
+        /// <summary>
+        /// True = block dropping, throwing or placing a loose item in or near (Zones.NoDropRadius) someone else's base.
+        /// Never for things being dragged: letting go of a tank or crate is the same message, and blocking it would
+        /// leave the player stuck to it. Also not right beside the actor's own (or a sharing friend's) structures.
+        /// </summary>
+        internal static bool BlockDrop(long hostId, DynamicThing item, Vector3? placedAt)
+        {
+            float r = Plugin.NoDropRadius.Value;
+            if (!Plugin.Enabled.Value || !Plugin.ZonesEnabled.Value || r <= 0f || _zones.Count == 0) return false;
+            if (item is Entity || item is DraggableThing || item.ParentSlot == null || item.IsBeingDragged) return false;
+            ulong actor = Plugin.Actor(hostId, item);
+            if (actor == 0 || Plugin.IsTrusted(actor)) return false; // unknown actor: BlockItemAction already decided
+            Thing holder = (Thing)item.RootParentHuman ?? item;
+            Vector3 p = placedAt ?? holder.ThingTransformPosition;
+            ulong o = ForeignZoneOwner(p, actor, r);
+            if (o == 0) return false;
+            ulong near = NearestOwner(p);
+            if (near != 0 && Plugin.Allowed(near, actor)) return false;
+            return Plugin.Deny("Drop(base zone)", actor, item, o, Plugin.NoDropNotifyText.Value);
+        }
+
+        /// <summary>
+        /// A base owner may take loose items other players left in or right beside (Zones.LinkDistance) their protected
+        /// base. Clears the item's owner (and its contents') so the normal pickup goes through and claims it.
+        /// Only things lying free: nothing carried, dragged, or stored in a container.
+        /// </summary>
+        internal static void ReleaseLitter(long hostId, DynamicThing item)
+        {
+            if (!Plugin.Enabled.Value || !Plugin.ZonesEnabled.Value || !Plugin.BaseOwnerPickup.Value || Plugin.DenyOnlyLog.Value) return;
+            if (item == null || item is Entity || item.ParentSlot != null) return;
+            ulong actor = Plugin.Actor(hostId);
+            ulong owner = Plugin.ResolveOwner(item.OwnerClientId);
+            // owner 0 also covers the game's unowned "belongings" box: its contents stay their owner's.
+            if (actor == 0 || owner == 0 || owner == actor) return;
+            Vector3 p = item.ThingTransformPosition;
+            float link = Mathf.Max(1f, Plugin.ZoneLinkDistance.Value);
+            bool mine = false;
             foreach (var z in _zones)
-            {
-                if (SqrDistanceToBox(p, z.Min, z.Max) > r2) continue;
-                if (z.Owner == actor) return 0;
-                if (other == 0) other = z.Owner;
-            }
-            return other;
+                if (z.Owner == actor && SqrDistanceToBox(p, z.Min, z.Max) <= link * link) { mine = true; break; }
+            if (!mine) return;
+            ulong near = NearestOwner(p);
+            if (near != 0 && near != actor) return; // beside someone else's structure
+            PublicThings.Disown(item, 0);
+            Plugin.Log.LogInfo("BASE pickup: actor=" + actor + " took " + item.GetType().Name + "#" + item.ReferenceId + " left by " + owner);
         }
 
         internal static Vector3 ToWorld(Grid3 g) => GridController.World != null ? GridController.World.LocalToWorld(g) : g.ToVector3();

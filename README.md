@@ -13,6 +13,8 @@ Clients do **not** need the mod - it only runs on the server.
 - **Doors are usable by everyone but only the owner (and friends) can change them.** Anyone can press open/close, or force an unpowered door with a crowbar. Nobody else can dismantle a door, switch it off, lock or unlock it, or change which access cards open it. So to keep people out, players build their own lock: lock the door with logic, require an access card, or weld a manual hatch shut. A door run by an airlock controller still cycles for anyone who presses it, unless it needs an access card.
 
 - **Building near someone else's base.** A base is a cluster of at least 20 walls/frames (roofs and floors are wall pieces) owned by one player. Nobody else may build or lay cable-gun runs within 250 m of it. Smaller clusters get no zone, so a griefer can't claim land by dropping a few frames.
+- **Dropping things in someone else's base.** Other players can't drop, throw or place loose items inside a protected base or within 50 m of it (`Zones.NoDropRadius`). Friends can, and letting go of a dragged tank or crate always works.
+- **Things left behind.** A base owner may pick up loose items other players left lying in or right beside (about 10 m) their protected base (`Zones.OwnerPickup`). They become the base owner's. Things being carried or stored in a container stay protected.
 
 - **Connecting a tank to someone else's connector** (a loose tank wrenched onto their Portables Connector could drain their pipes).
 - **Blowing up someone else's buildings.** Mining charges, dynamite and grenades fizzle if another player's structure is within the blast plus 10 m. This does not protect your base from your own charges, or from friends you added. Over-pressured tanks are not covered.
@@ -65,6 +67,9 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Zones.LinkDistance` | 10 | Parts about this close belong to the same base |
 | `Zones.RefreshSeconds` | 30 | How often the base list is rebuilt |
 | `Zones.NotifyText` | `You can't build this close to another player's base.` | Deny notice for zone blocks |
+| `Zones.NoDropRadius` | 50 | Metres around a base where others can't drop loose items. 0 = off |
+| `Zones.NoDropNotifyText` | `You can't drop things in or near another player's base.` | Deny notice for that |
+| `Zones.OwnerPickup` | true | Base owners may take loose items others left in their base |
 | `Spawning.Enabled` | true | Limit what players can spawn with `thing spawn` |
 | `Spawning.AdminSteamIds` | empty | Steam IDs that may spawn anything (no other bypass; `TrustedSteamIds` may too) |
 | `Spawning.AllowedItems` | basic tools | Exact item names everyone may spawn: `ItemCrowbar,ItemWrench,ItemScrewdriver,ItemWireCutters,ItemDrill,ItemAngleGrinder,ItemWeldingTorch,ItemPickaxe,ItemFlashlight,ItemDuctTape` |
