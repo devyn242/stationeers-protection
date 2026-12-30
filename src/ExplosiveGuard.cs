@@ -14,6 +14,7 @@ namespace ItemProtection
     /// Mining charges, dynamite and grenades fizzle (no damage, no digging) when somebody else's structure is within the
     /// blast radius + Explosives.SafeMargin. "Somebody else" is judged from the explosive's owner; an explosive nobody
     /// owns fizzles near any owned structure. Checked at the moment of the blast, so moving an armed charge doesn't help.
+    /// They also fizzle when the blast would dig into ground protected by DigGuard.
     /// Other explosions (over-pressured tanks, furnaces, suits, rockets) are not touched.
     /// </summary>
     internal static class ExplosiveGuard
@@ -36,13 +37,20 @@ namespace ItemProtection
         }
 
         /// <summary>True = suppress this explosion.</summary>
-        internal static bool Block(Vector3 pos, float radius)
+        internal static bool Block(Vector3 pos, float radius, bool mineTerrain)
         {
             if (!Plugin.Enabled.Value || !Plugin.ExplosivesGuard.Value) return false;
             var source = Destroying ?? SourceAt(pos);
             if (source == null) return false; // not one of the hand-placed explosives
             ulong user = Plugin.ResolveOwner(source.OwnerClientId);
             if (user != 0 && Plugin.IsTrusted(user)) return false;
+
+            if (mineTerrain)
+            {
+                ulong ground = DigGuard.ForeignOwner(pos, user, radius);
+                if (ground != 0) return Plugin.Deny("Explosion(" + source.GetType().Name + " near base @" + pos.ToString("F0") + ")", user, null, ground,
+                    "Your explosive fizzled: too close to another player's base.");
+            }
 
             float r = radius + Mathf.Max(0f, Plugin.ExplosivesMargin.Value);
             float r2 = r * r;
@@ -92,10 +100,10 @@ namespace ItemProtection
     [HarmonyPatch(typeof(global::Explosion), nameof(global::Explosion.Explode))]
     internal static class P_Explode
     {
-        static bool Prefix(Vector3 pos, float radius)
+        static bool Prefix(Vector3 pos, float radius, bool mineTerrain)
         {
             if (!GameManager.RunSimulation) return true;
-            try { return !ExplosiveGuard.Block(pos, radius); }
+            try { return !ExplosiveGuard.Block(pos, radius, mineTerrain); }
             catch (Exception ex) { Plugin.Log.LogWarning("Explosive check failed: " + ex.Message); return true; }
         }
     }

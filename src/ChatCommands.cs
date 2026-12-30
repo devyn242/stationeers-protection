@@ -376,7 +376,8 @@ namespace ItemProtection
                 }
                 string who = owner == c.ClientId ? "Your" : NameOf(owner) + "'s";
                 if (z.Parts >= min)
-                    Plugin.Tell(c, who + " base: " + z.Parts + " walls/frames/roofs. Protected: only the owner and their friends can build within " + radius + " m of it.");
+                    Plugin.Tell(c, who + " base: " + z.Parts + " walls/frames/roofs. Protected: only the owner and their friends can build within " + radius + " m of it" +
+                                   (Plugin.DigRadius.Value > 0f ? ", or dig within " + Mathf.RoundToInt(Plugin.DigRadius.Value) + " m of any part of it" : "") + ".");
                 else
                     Plugin.Tell(c, who + " building: " + z.Parts + " of " + min + " walls/frames/roofs. Not protected yet; " + (min - z.Parts) + " more to go.");
                 return;

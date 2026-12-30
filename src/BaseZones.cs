@@ -47,12 +47,18 @@ namespace ItemProtection
         /// <summary>Called from Plugin.Update on the main thread.</summary>
         internal static void Tick()
         {
-            if (Time.unscaledTime < _nextRefresh) return;
+            if (Time.unscaledTime >= _nextRefresh) Refresh();
+        }
+
+        /// <summary>Rebuild the zones now (main thread).</summary>
+        internal static void Refresh()
+        {
             _nextRefresh = Time.unscaledTime + Mathf.Max(5f, Plugin.ZoneRefreshSeconds.Value);
             if (!Plugin.Enabled.Value || !Plugin.ZonesEnabled.Value || !GameManager.RunSimulation)
             {
                 _zones = new List<Zone>();
                 _clusters = new List<Zone>();
+                DigGuard.Clear();
                 return;
             }
             try { _zones = Build(); }
@@ -149,6 +155,7 @@ namespace ItemProtection
             int min = Math.Max(1, Plugin.ZoneMinParts.Value);
             foreach (var z in sums.Values) if (z.Parts >= min) result.Add(z);
             _clusters = new List<Zone>(sums.Values);
+            DigGuard.Build(result, link);
 
             if (migrated > 0) Plugin.Log.LogInfo("BaseZones: migrated " + migrated + " structure owner(s) from legacy brain ids to Steam IDs.");
             int counted = 0; foreach (var c in cells.Values) counted += c.Parts;
@@ -180,7 +187,7 @@ namespace ItemProtection
             return any;
         }
 
-        private static float SqrDistanceToBox(Vector3 p, Vector3 min, Vector3 max)
+        internal static float SqrDistanceToBox(Vector3 p, Vector3 min, Vector3 max)
         {
             float dx = Mathf.Max(min.x - p.x, 0f, p.x - max.x);
             float dy = Mathf.Max(min.y - p.y, 0f, p.y - max.y);
@@ -207,6 +214,38 @@ namespace ItemProtection
                 if (foreign == 0) foreign = z.Owner;
             }
             return foreign;
+        }
+
+        /// <summary>
+        /// Owner of a foreign base whose zone comes within `spread` metres of `p` on the map (height is ignored), or 0.
+        /// A building of the player's own (or of someone who shares with them) that is closer, even one too small to be
+        /// protected, makes the place fine for them.
+        /// </summary>
+        internal static ulong SpawnBlockedBy(Vector3 p, ulong player, float spread)
+        {
+            float r = Plugin.ZoneRadius.Value + spread;
+            float nearest = r * r;
+            ulong foreign = 0;
+            foreach (var z in _clusters)
+            {
+                bool shared = Plugin.Allowed(z.Owner, player);
+                if (!shared && z.Parts < Math.Max(1, Plugin.ZoneMinParts.Value)) continue;
+                float d = SqrDistanceToBox(new Vector3(p.x, z.Min.y, p.z), z.Min, z.Max);
+                if (d > nearest) continue;
+                nearest = d;
+                foreign = shared ? 0 : z.Owner;
+            }
+            return foreign;
+        }
+
+        /// <summary>Centre of the player's biggest building, protected or not. False if they have none.</summary>
+        internal static bool HomeOf(ulong player, out Vector3 centre)
+        {
+            centre = Vector3.zero;
+            int parts = 0;
+            foreach (var z in _clusters)
+                if (z.Owner == player && z.Parts > parts) { parts = z.Parts; centre = (z.Min + z.Max) * 0.5f; }
+            return parts > 0;
         }
 
         /// <summary>

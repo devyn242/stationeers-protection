@@ -50,6 +50,17 @@
 - `RequestInteractionToServer` and `InteractionMessage` without `InteractWith` set a state directly and skip the lock check. The stock client doesn't send them for doors, so they are owner-only there.
 - `AccessChangeFromClient` (access cards) runs on the server and is guarded.
 
+## Terrain (`src/DigGuard.cs`)
+- Hand mining arrives as `MineAsteroidMessage`, the voxel tool's dirt as `AsteroidVoxelPaintMessage`. Clients don't change terrain themselves, so a refused dig leaves no fake hole. `AsteroidVoxelMessage` only throws `NotImplementedException` on the server.
+- The protected columns are rebuilt with the zones: every structure of the base's owner in or within `LinkDistance` of the base's box, not just `CountTypes` parts.
+- Not covered: `Quarry`, `HorizontalQuarry`, `DeepMiner` (they call `VoxelTerrain.SetDensityWorldSpace` directly) and AIMEe, which takes ore without digging.
+
+## Spawn places (`src/SpawnPlace.cs`)
+- `Human.CreateCharacter` picks the position from its `StartLocationData`, and the lander/supplies (`ThingSpawnData.Execute`) use `player.StartLocation`, so swapping that argument moves everything. Only its Id hash is saved and sent to clients; a made-up location therefore keeps the original's Id.
+- The first saved location per player is kept (`GameManager.AddClientInfo` uses `TryAdd`), so a respawn is checked again from there.
+- The Mars list of random starts misspells Donut Flats (`MarsSpawnDonutFlatsDescription`), so the game never sends anyone there by itself; `OtherStart` does find it. On 2026-12-30 the other four starts all had a base within 16 m.
+- `Human` is patched on the first frame the world runs, not in `Awake` (see `SpawnPlace.Tick`).
+
 ## Explosives and tank connectors (`src/ExplosiveGuard.cs`)
 - `ItemExplosive` (mining charges, 5.3 m), `Dynamite` (4 m) and `Grenade` (4.3 m) all end in the static `Explosion.Explode(force, pos, radius, ...)`, which gets no source. `P_Explode` finds the explosive standing exactly at `pos` and judges by its owner. A suppressed charge is still used up.
 - Dropping one charge off a stack makes a new thing with owner 0, so `P_UseItemUser` + `P_DropExplosive` give it to the player who dropped it. Explosives still unowned fizzle near any owned structure.

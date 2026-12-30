@@ -21,7 +21,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.11.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.12.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -29,9 +29,9 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, ExplosivesGuard;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems;
-        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DigNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems;
+        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin;
         internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
@@ -71,6 +71,8 @@ namespace ItemProtection
 
             NoDropRadius = Config.Bind("Zones", "NoDropRadius", 50f, "Other players can't drop, throw or place loose items inside a protected base or within this many metres of it. Friends can; letting go of a dragged tank or crate always works. 0 = off.");
             NoDropNotifyText = Config.Bind("Zones", "NoDropNotifyText", "You can't drop things in or near another player's base.", "Deny notice for dropping something there.");
+            DigRadius = Config.Bind("Zones", "DigRadius", 25f, "Other players can't dig or fill terrain within this many metres of any structure of a protected base. A square, not a circle, and at every height down to bedrock. Friends can. 0 = off.");
+            DigNotifyText = Config.Bind("Zones", "DigNotifyText", "You can't dig this close to another player's base.", "Deny notice for digging there.");
             BaseOwnerPickup = Config.Bind("Zones", "OwnerPickup", true, "A base owner may take loose items other players left lying in or right beside (LinkDistance) their protected base.");
             CommandsEnabled = Config.Bind("Commands", "Enabled", true, "Chat commands /friends, /addfriend, /removefriend, /unclaim, /claim, /public, /private, /owner, /base, /help.");
             WelcomePopup = Config.Bind("Commands", "WelcomePopup", true, "Show each player the /help popup once, the first time they join. Players already shown are listed in itemprotection.welcomed.txt next to this file.");
@@ -83,6 +85,8 @@ namespace ItemProtection
             SpawnAdmins = Config.Bind("Spawning", "AdminSteamIds", "", "Comma-separated Steam IDs that may spawn anything. Unlike General.TrustedSteamIds this does not bypass item/base protection. TrustedSteamIds may spawn anything too.");
             SpawnAllowedItems = Config.Bind("Spawning", "AllowedItems", "ItemCrowbar,ItemWrench,ItemScrewdriver,ItemWireCutters,ItemDrill,ItemAngleGrinder,ItemWeldingTorch,ItemPickaxe,ItemFlashlight,ItemDuctTape", "Item names everyone may spawn, so a stuck player can help themselves. Exact names, case-sensitive.");
             SpawnItemsPerHour = Config.Bind("Spawning", "ItemsPerHour", 10, "How many allowed items each player may spawn per hour (admins: no limit).");
+
+            SpawnAwayFromBases = Config.Bind("Spawning", "AwayFromBases", true, "Players whose start location is in someone else's base zone (Zones.Radius) spawn somewhere free instead, with their lander and supplies. Respawning players land beside their own base if they have one. Assigned spawn points are left alone.");
 
             ExplosivesGuard = Config.Bind("Explosives", "Enabled", true, "Mining charges, dynamite and grenades fizzle when another player's structure is within the blast radius + SafeMargin.");
             ExplosivesMargin = Config.Bind("Explosives", "SafeMargin", 10f, "Extra metres around the blast (about 4-5 m) that must be free of other players' structures.");
@@ -108,6 +112,7 @@ namespace ItemProtection
         internal static void Pulse()
         {
             BaseZones.Tick();
+            SpawnPlace.Tick();
             try { Welcome.Tick(); }
             catch (Exception ex) { Log.LogWarning("Welcome popup failed: " + ex.Message); }
             if (Time.unscaledTime < _nextPoll) return;
