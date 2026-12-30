@@ -21,7 +21,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.13.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.14.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -29,10 +29,10 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DigNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems;
-        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin, DayMultiplier, NightMultiplier;
-        internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard, InactiveKeepFriends;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DigNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems, InactiveMode;
+        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin, DayMultiplier, NightMultiplier, InactiveHours;
+        internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour, InactiveMaxThings;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
         private static Dictionary<ulong, ulong> _legacy = new Dictionary<ulong, ulong>();
@@ -94,6 +94,11 @@ namespace ItemProtection
             DayMultiplier = Config.Bind("Time", "DayMultiplier", 2f, "How many times longer daylight lasts than normal (about 10 minutes). 1 = normal. Changes apply within a minute, no restart.");
             NightMultiplier = Config.Bind("Time", "NightMultiplier", 1.5f, "How many times longer the night lasts than normal (about 10 minutes). 1 = normal.");
 
+            InactiveMode = Config.Bind("Inactive", "Mode", "List", "Players without a protected base (Zones.MinParts) who have not been on for Hours. Off = ignore them. List = only write in the log who would be removed. Remove = delete their body, items and structures, after copying the newest save to removed-players-backups. DryRun = true also only lists.");
+            InactiveHours = Config.Bind("Inactive", "Hours", 48f, "Hours without joining. Only time the server is running counts, and counting starts when this version is first installed (kept in itemprotection.away.txt).");
+            InactiveKeepFriends = Config.Bind("Inactive", "KeepFriends", true, "Never remove a player who is a friend (/addfriend) of someone with a protected base: they may live there.");
+            InactiveMaxThings = Config.Bind("Inactive", "MaxThings", 300, "Don't remove a player who owns more things than this; write it in the log instead, so a person can decide.");
+
             Config.SettingChanged += (s, e) => Reload();
             Reload();
 
@@ -120,6 +125,8 @@ namespace ItemProtection
             catch (Exception ex) { if (!_dayFailed) Log.LogWarning("DayLength failed: " + ex.Message); _dayFailed = true; }
             try { Welcome.Tick(); }
             catch (Exception ex) { Log.LogWarning("Welcome popup failed: " + ex.Message); }
+            try { Inactive.Tick(); }
+            catch (Exception ex) { Log.LogWarning("Inactive players check failed: " + ex.Message); }
             if (Time.unscaledTime < _nextPoll) return;
             _nextPoll = Time.unscaledTime + 60f;
             try

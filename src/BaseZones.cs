@@ -35,6 +35,24 @@ namespace ItemProtection
 
         internal static IReadOnlyList<Zone> Zones => _zones;
 
+        /// <summary>False if the last scan failed, so Zones may be out of date.</summary>
+        internal static bool LastScanOk { get; private set; }
+
+        internal static bool HasBase(ulong owner)
+        {
+            foreach (var z in _zones) if (z.Owner == owner) return true;
+            return false;
+        }
+
+        /// <summary>Owner of the protected base that `p` is in or right beside (LinkDistance), other than `except`; or 0.</summary>
+        internal static ulong BaseAt(Vector3 p, ulong except)
+        {
+            float link = Mathf.Max(2f, Plugin.ZoneLinkDistance.Value);
+            foreach (var z in _zones)
+                if (z.Owner != except && SqrDistanceToBox(p, z.Min, z.Max) <= link * link) return z.Owner;
+            return 0;
+        }
+
         internal static void Reload()
         {
             _countTypes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -61,7 +79,8 @@ namespace ItemProtection
                 DigGuard.Clear();
                 return;
             }
-            try { _zones = Build(); }
+            LastScanOk = false;
+            try { _zones = Build(); LastScanOk = true; }
             catch (Exception ex) { Plugin.Log.LogWarning("BaseZones refresh failed: " + ex.Message); }
         }
 

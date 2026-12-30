@@ -82,6 +82,10 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Spawning.AwayFromBases` | true | Players whose start location is in someone else's base zone spawn somewhere free, with their lander and supplies |
 | `Time.DayMultiplier` | 2 | How many times longer daylight lasts than normal (about 10 minutes). 1 = normal. Applies within a minute, no restart |
 | `Time.NightMultiplier` | 1.5 | The same for the night |
+| `Inactive.Mode` | List | Players with no protected base who have not joined for `Inactive.Hours`. `Off` = ignore. `List` = only write in the log who would be removed. `Remove` = delete their body, items and structures for good (the newest save is copied to `removed-players-backups` first) |
+| `Inactive.Hours` | 48 | Hours without joining. Only time the server is running counts, starting when this version is first installed |
+| `Inactive.KeepFriends` | true | Never remove a friend (`/addfriend`) of someone with a protected base |
+| `Inactive.MaxThings` | 300 | Someone who owns more than this is only listed, never removed |
 | `Explosives.Enabled` | true | Mining charges, dynamite and grenades fizzle near other players' structures |
 | `Explosives.SafeMargin` | 10 | Extra metres beyond the blast radius that must be free of other players' structures |
 

@@ -68,6 +68,13 @@
 - Storm cooldowns count in-game days, so longer days mean fewer storms per real hour. Storm length is in seconds and doesn't change.
 - The `orbital timescale` console command is overridden within a second while either multiplier isn't 1.
 
+## Inactive players (`src/Inactive.cs`)
+- The game stores no login times. We count minutes away per Steam ID in `BepInEx/config/itemprotection.away.txt`; a missing or damaged entry means 0, an unreadable file turns the feature off until a restart.
+- Skipped: online, trusted, base owners, friends of base owners. Nothing happens in the first 10 minutes, after a failed base scan, or when there are no bases at all.
+- `/public` structures stay. Structures in someone else's base go to that base's owner; items there, or in others' containers or hands, become unowned. Other players' items are taken out of a container before it is deleted.
+- Bodies are destroyed directly, not with `Human.OnEntityDecay` (that would leave a body bag and a box of belongings).
+- `InactiveRules` has no game types, so it can be tested outside the game. The deleting itself has only been compiled, not run in a game yet.
+
 ## Explosives and tank connectors (`src/ExplosiveGuard.cs`)
 - `ItemExplosive` (mining charges, 5.3 m), `Dynamite` (4 m) and `Grenade` (4.3 m) all end in the static `Explosion.Explode(force, pos, radius, ...)`, which gets no source. `P_Explode` finds the explosive standing exactly at `pos` and judges by its owner. A suppressed charge is still used up.
 - Dropping one charge off a stack makes a new thing with owner 0, so `P_UseItemUser` + `P_DropExplosive` give it to the player who dropped it. Explosives still unowned fizzle near any owned structure.
