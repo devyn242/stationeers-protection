@@ -80,6 +80,8 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Spawning.AllowedItems` | basic tools | Exact item names everyone may spawn: `ItemCrowbar,ItemWrench,ItemScrewdriver,ItemWireCutters,ItemDrill,ItemAngleGrinder,ItemWeldingTorch,ItemPickaxe,ItemFlashlight,ItemDuctTape` |
 | `Spawning.ItemsPerHour` | 10 | Allowed items per player per hour |
 | `Spawning.AwayFromBases` | true | Players whose start location is in someone else's base zone spawn somewhere free, with their lander and supplies |
+| `Time.DayMultiplier` | 2 | How many times longer daylight lasts than normal (about 10 minutes). 1 = normal. Applies within a minute, no restart |
+| `Time.NightMultiplier` | 1.5 | The same for the night |
 | `Explosives.Enabled` | true | Mining charges, dynamite and grenades fizzle near other players' structures |
 | `Explosives.SafeMargin` | 10 | Extra metres beyond the blast radius that must be free of other players' structures |
 

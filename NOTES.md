@@ -61,6 +61,13 @@
 - The Mars list of random starts misspells Donut Flats (`MarsSpawnDonutFlatsDescription`), so the game never sends anyone there by itself; `OtherStart` does find it. On 2026-12-30 the other four starts all had a base within 16 m.
 - `Human` is patched on the first frame the world runs, not in `Awake` (see `SpawnPlace.Tick`).
 
+## Day and night length (`src/DayLength.cs`)
+- The sun moves by `OrbitalSimulation.TimeScale`. The server puts it in the join data and state updates, so clients follow without a mod. The game's own day length setting can't treat day and night differently.
+- Saves hold `SimulationTime` (sun position), not the speed; `OrbitalSimulation.Load` puts the standard speed back, so removing the plugin restores 20-minute days.
+- `DayLengthSeconds` is changed too, because plants measure their daily light/darkness needs against it. `CalculateTimeScale` depends on it, hence the correction in `DayLength.Tick`.
+- Storm cooldowns count in-game days, so longer days mean fewer storms per real hour. Storm length is in seconds and doesn't change.
+- The `orbital timescale` console command is overridden within a second while either multiplier isn't 1.
+
 ## Explosives and tank connectors (`src/ExplosiveGuard.cs`)
 - `ItemExplosive` (mining charges, 5.3 m), `Dynamite` (4 m) and `Grenade` (4.3 m) all end in the static `Explosion.Explode(force, pos, radius, ...)`, which gets no source. `P_Explode` finds the explosive standing exactly at `pos` and judges by its owner. A suppressed charge is still used up.
 - Dropping one charge off a stack makes a new thing with owner 0, so `P_UseItemUser` + `P_DropExplosive` give it to the player who dropped it. Explosives still unowned fizzle near any owned structure.

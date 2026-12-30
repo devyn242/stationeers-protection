@@ -21,7 +21,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.12.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.13.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -31,7 +31,7 @@ namespace ItemProtection
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
             ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard;
         internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DigNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems;
-        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin;
+        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin, DayMultiplier, NightMultiplier;
         internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
@@ -91,6 +91,9 @@ namespace ItemProtection
             ExplosivesGuard = Config.Bind("Explosives", "Enabled", true, "Mining charges, dynamite and grenades fizzle when another player's structure is within the blast radius + SafeMargin.");
             ExplosivesMargin = Config.Bind("Explosives", "SafeMargin", 10f, "Extra metres around the blast (about 4-5 m) that must be free of other players' structures.");
 
+            DayMultiplier = Config.Bind("Time", "DayMultiplier", 2f, "How many times longer daylight lasts than normal (about 10 minutes). 1 = normal. Changes apply within a minute, no restart.");
+            NightMultiplier = Config.Bind("Time", "NightMultiplier", 1.5f, "How many times longer the night lasts than normal (about 10 minutes). 1 = normal.");
+
             Config.SettingChanged += (s, e) => Reload();
             Reload();
 
@@ -102,7 +105,7 @@ namespace ItemProtection
             Log.LogInfo("ItemProtection loaded. Enabled=" + Enabled.Value + " DryRun=" + DenyOnlyLog.Value);
         }
 
-        private static string _cfgPath; private static DateTime _cfgStamp; private static float _nextPoll;
+        private static string _cfgPath; private static DateTime _cfgStamp; private static float _nextPoll; private static bool _dayFailed;
         private void Update() { Pulse(); }
 
         /// <summary>
@@ -113,6 +116,8 @@ namespace ItemProtection
         {
             BaseZones.Tick();
             SpawnPlace.Tick();
+            try { DayLength.Tick(); }
+            catch (Exception ex) { if (!_dayFailed) Log.LogWarning("DayLength failed: " + ex.Message); _dayFailed = true; }
             try { Welcome.Tick(); }
             catch (Exception ex) { Log.LogWarning("Welcome popup failed: " + ex.Message); }
             if (Time.unscaledTime < _nextPoll) return;
