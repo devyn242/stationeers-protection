@@ -82,8 +82,15 @@
 - Wrenching a tank (`PortableAtmospherics.AttackWith`) attaches it to the connector in its cell on the server without a MoveToSlot message, so `P_Attack` checks the connector's owner (`BlockTankConnect`).
 - Not covered: deliberate over-pressure of `DynamicGasCanister` / `GasCanister` (up to 20 m), furnaces, rockets.
 
+## Rockets (`src/RocketGuard.cs`)
+- None of the rocket manager's messages check the sender. `AbandonRocketMessage` destroys the whole rocket. `BlockControl` compares the sender with the rocket's owner: the most frequent owner of `RocketNetwork.StructureList` + `Internals`.
+- `RocketDataUpLink` steps through a list of every downlink on the server. A link also puts the rocket's devices on the uplink's data network, so logic chips could then write to it, with no message to check. Hence the guard on the `ConnectedDataNetTransmitter` setter plus a sweep every 10 s. The setter is not filtered while the world loads (owners may not resolve yet); the sweep handles those.
+- All destinations go through `RocketAvionicsDevice.SetTargetDestination` (map, `DestinationCode` logic). Calls from another thread are queued for the main thread, because owner lookups and chat notices are not thread-safe. The game's own turn-backs call `Rocket.ChangeTarget` directly and are not touched.
+- Orbital launch mounts are created by the game without an owner, so everyone can use them.
+- Checked against the game code and with rule tests only. Still to try in game with two accounts: uplink stepping, landing on a foreign pad, the cut of an old link.
+
 ## Not guarded yet (ideas / TODO)
-- `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `SetTransferTargetMessage`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
+- `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
 - Ownership transfer (`/give`?) and a Launchpad GUI for friends (needs a client mod)
 - Handing items over: items keep their owner, so giving someone an item needs a `Shares` entry (or an admin)
 - Respecting creative/authoring tools

@@ -22,6 +22,11 @@ Clients do **not** need the mod - it only runs on the server.
 - **Connecting a tank to someone else's connector** (a loose tank wrenched onto their Portables Connector could drain their pipes).
 - **Blowing up someone else's buildings.** Mining charges, dynamite and grenades fizzle if another player's structure is within the blast plus 10 m. This does not protect your base from your own charges, or from friends you added. Over-pressured tanks are not covered.
 
+- **Taking over someone else's rocket or launch pad.**
+  - A rocket belongs to whoever owns most of its parts. Only they and their friends can link a data uplink to it, set its destination or mode, change auto-land, or abandon it. Links to other players' rockets, including ones made earlier, are cut within about 10 seconds. The uplink's screwdriver button skips rockets you can't use.
+  - Rockets can only be sent to pads of their owner or a friend, pads nobody owns (such as orbital pads), and pads shared with `/public`. This also covers logic chips. A rocket already on its way still lands.
+  - Not covered: damage from a crashing or exploding rocket, building a rocket on a pad outside a protected base, and docked umbilicals pairing up by themselves. A pad owner can't remove a visitor's rocket from their public pad.
+
 - **Spawning items for free.** The game lets any player type `thing spawn <item>` in the F3 console. Players can only spawn basic tools (`Spawning.AllowedItems`), 10 per hour, so someone who is stuck can still get a crowbar. Admins in `Spawning.AdminSteamIds` can spawn anything.
 
 ## Chat commands (no client mod needed)
@@ -86,6 +91,8 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Inactive.Hours` | 48 | Hours without joining. Only time the server is running counts, starting when this version is first installed |
 | `Inactive.KeepFriends` | true | Never remove a friend (`/addfriend`) of someone with a protected base |
 | `Inactive.MaxThings` | 300 | Someone who owns more than this is only listed, never removed |
+| `Rockets.ProtectControls` | true | Only a rocket's owner and friends can link to it, fly it or abandon it |
+| `Rockets.ProtectPads` | true | Rockets can only go to their owner's, a friend's, unowned or `/public` launch pads |
 | `Explosives.Enabled` | true | Mining charges, dynamite and grenades fizzle near other players' structures |
 | `Explosives.SafeMargin` | 10 | Extra metres beyond the blast radius that must be free of other players' structures |
 

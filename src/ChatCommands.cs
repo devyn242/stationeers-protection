@@ -97,7 +97,7 @@ namespace ItemProtection
                 "/removefriend <name or #> - remove by name or list number\n" +
                 "/owner - who owns what you look at\n" +
                 "/base - size and protection of the building you look at\n" +
-                "/public - let everyone use your locker or machine (only you can dismantle it)\n" +
+                "/public - let everyone use your locker, machine or launch pad (only you can dismantle it)\n" +
                 "/private - stop sharing it\n" +
                 "/claim - claim the unowned thing you look at\n" +
                 "/unclaim item - give up only the thing you look at\n" +

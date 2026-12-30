@@ -21,7 +21,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.14.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.15.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -29,7 +29,7 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard, InactiveKeepFriends;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard, InactiveKeepFriends, RocketControls, RocketPads;
         internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DigNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems, InactiveMode;
         internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin, DayMultiplier, NightMultiplier, InactiveHours;
         internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour, InactiveMaxThings;
@@ -91,6 +91,9 @@ namespace ItemProtection
             ExplosivesGuard = Config.Bind("Explosives", "Enabled", true, "Mining charges, dynamite and grenades fizzle when another player's structure is within the blast radius + SafeMargin.");
             ExplosivesMargin = Config.Bind("Explosives", "SafeMargin", 10f, "Extra metres around the blast (about 4-5 m) that must be free of other players' structures.");
 
+            RocketControls = Config.Bind("Rockets", "ProtectControls", true, "Only a rocket's owner (whoever owns most of its parts) and their friends can link a data uplink to it, fly it or abandon it. Links to other players' rockets are cut.");
+            RocketPads = Config.Bind("Rockets", "ProtectPads", true, "Rockets can only be sent to launch pads of their owner or a friend, pads nobody owns, and pads shared with /public.");
+
             DayMultiplier = Config.Bind("Time", "DayMultiplier", 2f, "How many times longer daylight lasts than normal (about 10 minutes). 1 = normal. Changes apply within a minute, no restart.");
             NightMultiplier = Config.Bind("Time", "NightMultiplier", 1.5f, "How many times longer the night lasts than normal (about 10 minutes). 1 = normal.");
 
@@ -127,6 +130,8 @@ namespace ItemProtection
             catch (Exception ex) { Log.LogWarning("Welcome popup failed: " + ex.Message); }
             try { Inactive.Tick(); }
             catch (Exception ex) { Log.LogWarning("Inactive players check failed: " + ex.Message); }
+            try { RocketGuard.Tick(); }
+            catch (Exception ex) { Log.LogWarning("Rocket check failed: " + ex.Message); }
             if (Time.unscaledTime < _nextPoll) return;
             _nextPoll = Time.unscaledTime + 60f;
             try
