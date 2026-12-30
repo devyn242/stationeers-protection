@@ -22,5 +22,5 @@ Server-side BepInEx 5 plugin for a Stationeers dedicated server (SSUI v6, game 0
 
 ## Current state (2026-12-30)
 - `main` is the only live branch. All other branches so far are fully merged; don't build on them.
-- Version 0.13.0 (29567df) was installed on the live server on 2026-12-30. Protection is ENFORCING (`DryRun = false`).
+- Version 0.14.0 (d19a19d) was installed on the live server on 2026-12-30. `Inactive.Mode` is `List`: it only logs who would be removed. Protection is ENFORCING (`DryRun = false`).
 - To deploy changes, follow "Deploy to the live server" in `CLAUDE.local.md` (only on the server owner's machine).
