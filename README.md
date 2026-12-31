@@ -108,7 +108,7 @@ At `Restart.Times` the mod warns players in chat (10 min, 5 min, 1 min, 10 s), s
 
 In AMP (Professional or higher), on the instance:
 1. Configuration: make a webhook bearer token and paste it in `Restart.AmpToken` on the server.
-2. Schedule: add the event trigger "Webhook Event Received" with these tasks in this order: If condition `Payload` equals `restart`; Stop the application; Wait for state Stopped; Update the application; Wait 30 seconds; Wait for state Stopped; Take a backup; Wait 60 seconds; Start the application; End if. AMP does not wait for an update to finish by itself: starting the game too early makes AMP lose track of it.
+2. Schedule: add the event trigger "Webhook Event Received" with these tasks in this order: Stop the application; Wait for state Stopped (120 s); Update the application; Wait 30 seconds; Wait for state Stopped (1800 s); Take a backup; Wait 60 seconds; Start the application. AMP does not wait for an update to finish by itself: starting the game too early makes AMP lose track of it.
 3. Set `Restart.Enabled = true`. When a full restart has worked, switch off any other restart trigger.
 
 ## Build
