@@ -93,10 +93,23 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Inactive.MaxThings` | 300 | Someone who owns more than this is only listed, never removed |
 | `Rockets.ProtectControls` | true | Only a rocket's owner and friends can link to it, fly it or abandon it |
 | `Rockets.ProtectPads` | true | Rockets can only go to their owner's, a friend's, unowned or `/public` launch pads |
+| `Restart.Enabled` | false | Scheduled restarts through AMP, see [below](#scheduled-restarts-amp) |
+| `Restart.Times` | `10:00,22:00` | Times of day, 24-hour clock |
+| `Restart.UtcOffset` | 10 | Hours the clock used in `Times` is ahead of UTC (10 = Brisbane) |
+| `Restart.AmpUrl` | `http://127.0.0.1:8083/API/WebhookPlugin/TriggerWebhookEvent` | AMP's webhook address. Must be https unless it is on the same machine |
+| `Restart.AmpToken` | empty | Secret bearer token from AMP's webhook settings. Never commit or share it |
 | `Explosives.Enabled` | true | Mining charges, dynamite and grenades fizzle near other players' structures |
 | `Explosives.SafeMargin` | 10 | Extra metres beyond the blast radius that must be free of other players' structures |
 
 Denials are logged as `DENIED ...` (or `[DRY-RUN] would deny ...`) in `BepInEx/LogOutput.log`. Repeated entries for a `Shares` owner are merged (`a:b;a:c` = `a:b,c`).
+
+## Scheduled restarts (AMP)
+At `Restart.Times` the mod warns players in chat (10 min, 5 min, 1 min, 10 s), saves, checks that the save worked and then calls AMP's webhook. If the save fails, AMP refuses or AMP doesn't stop the game within 3 minutes, the restart is called off, players are told and the reason is in the log. A server that started less than 30 minutes ago skips its turn.
+
+In AMP (Professional or higher), on the instance:
+1. Configuration: make a webhook bearer token and paste it in `Restart.AmpToken` on the server.
+2. Schedule: add the event trigger "Webhook Event Received" with these tasks in this order: If condition `Payload` equals `restart`; Stop the application; Wait for state Stopped; Update the application; Wait 30 seconds; Wait for state Stopped; Take a backup; Wait 60 seconds; Start the application; End if. AMP does not wait for an update to finish by itself: starting the game too early makes AMP lose track of it.
+3. Set `Restart.Enabled = true`. When a full restart has worked, switch off any other restart trigger.
 
 ## Build
 1. Copy these DLLs from the server (`rocketstation_DedicatedServer_Data/Managed/`) and BepInEx (`BepInEx/core/`) into `lib/`:

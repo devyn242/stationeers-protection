@@ -21,7 +21,7 @@ namespace ItemProtection
     /// Ownership uses the game's own Thing.OwnerClientId (Steam ID), which the game already
     /// stores in the save file, so no extra persistence is needed for ownership itself.
     /// </summary>
-    [BepInPlugin(Guid, "Item Protection", "0.15.0")]
+    [BepInPlugin(Guid, "Item Protection", "0.16.0")]
     public class Plugin : BaseUnityPlugin
     {
         public const string Guid = "com.devyn.stationeers.itemprotection";
@@ -29,9 +29,9 @@ namespace ItemProtection
         internal static Plugin Instance;
 
         internal static ConfigEntry<bool> Enabled, ProtectItems, ProtectPlacing, ProtectStructures,
-            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard, InactiveKeepFriends, RocketControls, RocketPads;
-        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DigNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems, InactiveMode;
-        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin, DayMultiplier, NightMultiplier, InactiveHours;
+            ProtectHumanInventories, ClaimOnPickup, FailOpen, LogDenials, DenyOnlyLog, NotifyPlayer, ZonesEnabled, CommandsEnabled, WelcomePopup, PublicRename, BaseOwnerPickup, FriendBuildsToOwner, SpawnGuardEnabled, SpawnAwayFromBases, ExplosivesGuard, InactiveKeepFriends, RocketControls, RocketPads, RestartEnabled;
+        internal static ConfigEntry<string> LegacyOwners, TrustedIds, Shares, Friends, InteractExemptTypes, NotifyText, ZoneCountTypes, ZoneNotifyText, NoDropNotifyText, DigNotifyText, DiscordInvite, PublicColor, SpawnAdmins, SpawnAllowedItems, InactiveMode, RestartTimes, RestartAmpUrl, RestartAmpToken;
+        internal static ConfigEntry<float> ZoneRadius, NoDropRadius, DigRadius, ZoneLinkDistance, ZoneRefreshSeconds, UnclaimLinkDistance, ExplosivesMargin, DayMultiplier, NightMultiplier, InactiveHours, RestartUtcOffset;
         internal static ConfigEntry<int> ZoneMinParts, SpawnItemsPerHour, InactiveMaxThings;
 
         private static HashSet<ulong> _trusted = new HashSet<ulong>();
@@ -102,6 +102,12 @@ namespace ItemProtection
             InactiveKeepFriends = Config.Bind("Inactive", "KeepFriends", true, "Never remove a player who is a friend (/addfriend) of someone with a protected base: they may live there.");
             InactiveMaxThings = Config.Bind("Inactive", "MaxThings", 300, "Don't remove a player who owns more things than this; write it in the log instead, so a person can decide.");
 
+            RestartEnabled = Config.Bind("Restart", "Enabled", false, "Restart at Times: warn players in chat 10 and 5 minutes, 1 minute and 10 seconds before, save, then ask AMP to stop, update, back up and start the server. Needs AmpToken and a \"Webhook Event Received\" trigger in AMP's schedule. Called off if the save fails.");
+            RestartTimes = Config.Bind("Restart", "Times", "10:00,22:00", "Times of day, 24-hour clock, separated by commas.");
+            RestartUtcOffset = Config.Bind("Restart", "UtcOffset", 10f, "How many hours the clock used in Times is ahead of UTC. 10 = Brisbane. No daylight saving.");
+            RestartAmpUrl = Config.Bind("Restart", "AmpUrl", "http://127.0.0.1:8083/API/WebhookPlugin/TriggerWebhookEvent", "AMP's webhook address. Must be https unless it is on this machine.");
+            RestartAmpToken = Config.Bind("Restart", "AmpToken", "", "Secret bearer token made in AMP's webhook settings. Never share this file with the token in it.");
+
             Config.SettingChanged += (s, e) => Reload();
             Reload();
 
@@ -132,6 +138,8 @@ namespace ItemProtection
             catch (Exception ex) { Log.LogWarning("Inactive players check failed: " + ex.Message); }
             try { RocketGuard.Tick(); }
             catch (Exception ex) { Log.LogWarning("Rocket check failed: " + ex.Message); }
+            try { ScheduledRestart.Tick(); }
+            catch (Exception ex) { Log.LogWarning("Scheduled restart failed: " + ex.Message); }
             if (Time.unscaledTime < _nextPoll) return;
             _nextPoll = Time.unscaledTime + 60f;
             try

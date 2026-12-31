@@ -89,6 +89,14 @@
 - Orbital launch mounts are created by the game without an owner, so everyone can use them.
 - Checked against the game code and with rule tests only. Still to try in game with two accounts: uplink stepping, landing on a foreign pad, the cut of an old link.
 
+## Scheduled restart (`src/ScheduledRestart.cs`, `src/RestartClock.cs`)
+- AMP's console does not reach the game (`say` and `save` typed there do nothing), so the game calls AMP instead.
+- `SaveHelper.AutoSave` returns a `SaveResult`; it is the same save the 5-minute timer makes. Skipped when nobody is online and the game is paused: the game saved when the last player left, and `PrepareToSave` waits for a game tick.
+- The call uses `HttpWebRequest` on a worker thread, not `UnityWebRequest`, which refuses plain http in release builds.
+- AMP can answer a refusal with status 200 and a `Title`/`Status:false` body, so the body is checked. The real proof is that the game gets stopped (`StopTimeout`).
+- `RestartClock.cs` has no game code, so it can be tested outside the game.
+- Not tried on the live server yet: whether the game can reach 127.0.0.1:8083 in AMP's container, and the exact answer AMP gives.
+
 ## Not guarded yet (ideas / TODO)
 - `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `DestroyThingRequest` (check which side each runs on first, see finding 6)
 - Ownership transfer (`/give`?) and a Launchpad GUI for friends (needs a client mod)
