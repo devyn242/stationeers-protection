@@ -95,7 +95,9 @@
 - The call uses `HttpWebRequest` on a worker thread, not `UnityWebRequest`, which refuses plain http in release builds.
 - AMP can answer a refusal with status 200 and a `Title`/`Status:false` body, so the body is checked. The real proof is that the game gets stopped (`StopTimeout`).
 - `RestartClock.cs` has no game code, so it can be tested outside the game.
-- Not tried on the live server yet: whether the game can reach 127.0.0.1:8083 in AMP's container, and the exact answer AMP gives.
+- Since 0.17.0 a restart that comes due waits for 5 minutes without players (`RestartClock.Go`), at most `MaxWaitMinutes`, then runs the warnings. The wait length is fixed when the restart comes due; changing any other Restart setting during the wait drops it and plans the next time.
+- A player who joins in the seconds between the call to AMP and the stop is still disconnected.
+- Works on the live server with nobody online (0.16.0, 2027-01-01). Not seen in game yet: the warnings and the save with players on.
 
 ## Not guarded yet (ideas / TODO)
 - `SetRecipeMessage`, `FabricatorJobMessage`, `FabricatorJobDeleteMessage`, `DestroyThingRequest` (check which side each runs on first, see finding 6)

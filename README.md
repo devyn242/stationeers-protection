@@ -95,6 +95,7 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 | `Rockets.ProtectPads` | true | Rockets can only go to their owner's, a friend's, unowned or `/public` launch pads |
 | `Restart.Enabled` | false | Scheduled restarts through AMP, see [below](#scheduled-restarts-amp) |
 | `Restart.Times` | `10:00,22:00` | Times of day, 24-hour clock |
+| `Restart.MaxWaitMinutes` | 60 | With players online at the set time, wait up to this long for an empty server, then warn them and restart anyway. 0 = start the warnings at the set time |
 | `Restart.UtcOffset` | 10 | Hours the clock used in `Times` is ahead of UTC (10 = Brisbane) |
 | `Restart.AmpUrl` | `http://127.0.0.1:8083/API/WebhookPlugin/TriggerWebhookEvent` | AMP's webhook address. Must be https unless it is on the same machine |
 | `Restart.AmpToken` | empty | Secret bearer token from AMP's webhook settings. Never commit or share it |
@@ -104,7 +105,9 @@ Ownership uses the game's own `Thing.OwnerClientId` (Steam64 ID), which is alrea
 Denials are logged as `DENIED ...` (or `[DRY-RUN] would deny ...`) in `BepInEx/LogOutput.log`. Repeated entries for a `Shares` owner are merged (`a:b;a:c` = `a:b,c`).
 
 ## Scheduled restarts (AMP)
-At `Restart.Times` the mod warns players in chat (10 min, 5 min, 1 min, 10 s), saves, checks that the save worked and then calls AMP's webhook. If the save fails, AMP refuses or AMP doesn't stop the game within 3 minutes, the restart is called off, players are told and the reason is in the log. A server that started less than 30 minutes ago skips its turn.
+At `Restart.Times` the mod restarts the server if nobody has been online for 5 minutes. Otherwise it waits without a message, and restarts as soon as the server has been empty for 5 minutes. If players are still on after `Restart.MaxWaitMinutes` (60), it warns them in chat (10 min, 5 min, 1 min, 10 s) and restarts anyway, so 70 minutes after the set time at the latest.
+
+For the restart it saves (not needed when the game is paused and empty), checks that the save worked and then calls AMP's webhook. If the save fails, AMP refuses or AMP doesn't stop the game within 3 minutes, the restart is called off, players are told and the reason is in the log. A server that started less than 30 minutes ago skips its turn.
 
 In AMP (Professional or higher), on the instance:
 1. Configuration: make a webhook bearer token and paste it in `Restart.AmpToken` on the server.

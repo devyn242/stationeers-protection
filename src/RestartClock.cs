@@ -39,6 +39,19 @@ namespace ItemProtection
             return best.AddHours(-offsetHours);
         }
 
+        /// <summary>How long the server must have been empty, so a player who crashed can get back in.</summary>
+        internal const double EmptySeconds = 300;
+
+        /// <summary>
+        /// Once a restart is due: true if it should start now. That is when the server has been empty for a few minutes, or when
+        /// the wait is over and the warnings have run. `left` = seconds until it starts even with players online.
+        /// </summary>
+        internal static bool Go(double secondsDue, double secondsEmpty, double waitSeconds, out double left)
+        {
+            left = Math.Max(0, waitSeconds) + Warnings[0] - secondsDue;
+            return left <= 0 || secondsEmpty >= EmptySeconds;
+        }
+
         /// <summary>The warning to send now, or 0. `last` = the previous one sent (int.MaxValue = none yet). Late starts skip to the closest one.</summary>
         internal static int Due(double secondsLeft, int last)
         {

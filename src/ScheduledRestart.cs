@@ -11,7 +11,8 @@ using UnityEngine;
 namespace ItemProtection
 {
     /// <summary>
-    /// Restarts at fixed times of day: warn the players, save, check the save worked, then ask AMP (the server panel)
+    /// Restarts at fixed times of day, when nobody is online. With players on it waits up to Restart.MaxWaitMinutes for
+    /// them to leave, then warns them and goes ahead. It saves, checks the save worked, then asks AMP (the server panel)
     /// to do the rest through its webhook. AMP stops the game, updates, backs up and starts it again.
     /// If the save fails or AMP doesn't answer, the restart is called off and players are told.
     /// </summary>
@@ -27,6 +28,9 @@ namespace ItemProtection
         private static string _plan;             // settings the current plan was made from
         private static DateTime _next;           // UTC
         private static int _lastWarning;
+        private static bool _due;                // the time has come, waiting for the server to be empty
+        private static float _dueAt, _playersAt; // when that was, and when a player was last online
+        private static double _wait;             // seconds to wait for players to leave, fixed when the restart comes due
         private static float _nextTick, _deadline;
         private static SaveResult? _saved;
         private static int _run;                 // ignores the answer of a save that already timed out
@@ -66,26 +70,34 @@ namespace ItemProtection
         {
             var plan = Plugin.RestartEnabled.Value + "|" + Plugin.RestartTimes.Value + "|" + Plugin.RestartUtcOffset.Value + "|" + Plugin.RestartAmpUrl.Value + "|" + Plugin.RestartAmpToken.Value;
             if (plan != _plan) { _plan = plan; Plan(true); }
+            float now = Time.realtimeSinceStartup;
+            if (Players().Count > 0) _playersAt = now;
             if (_next == default) return;
 
-            double left = (_next - DateTime.UtcNow).TotalSeconds;
-            if (left < -300) { Plan(false); return; } // the machine slept or its clock jumped: don't restart late
-            bool tooNew = Time.realtimeSinceStartup + left < MinUptime;
-            if (left > 0)
+            if (!_due)
             {
-                int w = RestartClock.Due(left, _lastWarning);
-                if (w == 0) return;
-                _lastWarning = w;
-                if (!tooNew) Say("The server restarts in " + RestartClock.Describe(left) + " for a backup and updates. Your progress is saved first.");
-                return;
+                double until = (_next - DateTime.UtcNow).TotalSeconds;
+                if (until > 0) return;
+                if (until < -300) { Plan(false); return; } // the machine slept or its clock jumped: don't restart late
+                if (now < MinUptime)
+                {
+                    Plugin.Log.LogInfo("Restart: skipped, the server started less than " + (int)(MinUptime / 60) + " minutes ago.");
+                    Plan(false);
+                    return;
+                }
+                _due = true;
+                _dueAt = now;
+                _wait = Math.Max(0f, Plugin.RestartMaxWait.Value) * 60.0;
+                if (now - _playersAt < RestartClock.EmptySeconds)
+                    Plugin.Log.LogInfo("Restart: due, but " + Players().Count + " player(s) online or only just left. Waiting up to " + (int)(_wait / 60) + " minutes for an empty server.");
             }
-            if (tooNew)
-            {
-                Plugin.Log.LogInfo("Restart: skipped, the server started less than " + (int)(MinUptime / 60) + " minutes ago.");
-                Plan(false);
-                return;
-            }
-            Save();
+
+            if (RestartClock.Go(now - _dueAt, now - _playersAt, _wait, out double left)) { Save(); return; }
+            int w = RestartClock.Due(left, _lastWarning);
+            if (w == 0) return;
+            if (_lastWarning == int.MaxValue) Plugin.Log.LogInfo("Restart: still not empty, warning " + Players().Count + " player(s).");
+            _lastWarning = w;
+            Say("The server restarts in " + RestartClock.Describe(left) + " for a backup and updates. Your progress is saved first.");
         }
 
         /// <summary>Work out the next restart, or switch the feature off with the reason in the log.</summary>
@@ -94,6 +106,7 @@ namespace ItemProtection
             bool wasOn = _next != default;
             _next = default;
             _lastWarning = int.MaxValue;
+            _due = false;
             if (!Plugin.RestartEnabled.Value) { if (settingsChanged && wasOn) Plugin.Log.LogInfo("Restart: switched off."); return; }
             if (!RestartClock.TryParse(Plugin.RestartTimes.Value, out var times)) { Plugin.Log.LogWarning("Restart: off, Restart.Times must look like 10:00,22:00"); return; }
             var problem = AmpWebhook.Problem(Plugin.RestartAmpUrl.Value, Plugin.RestartAmpToken.Value);
