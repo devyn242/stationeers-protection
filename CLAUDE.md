@@ -20,7 +20,7 @@ Server-side BepInEx 5 plugin for a Stationeers dedicated server (SSUI v6, game 0
 - `git pull` on `main` before starting. Do your work on a new branch and merge it through a pull request; never force-push `main`.
 - Bump the version in `[BepInPlugin]` (`src/Plugin.cs`) for every build that goes on the server, and only deploy commits that are already pushed to `main`.
 
-## Current state (2026-12-31)
+## Current state (2027-01-01)
 - `main` is the only live branch. All other branches so far are fully merged; don't build on them.
-- Version 0.16.0 (04ac078) was installed on the live server on 2027-01-01 (rocket guard not tried in game yet; scheduled restarts are on at 10:00 and 22:00 through the AMP webhook, tested end to end with nobody online; the chat warnings and the save with players on are not seen yet). `Inactive.Mode` is `List`: it only logs who would be removed. Protection is ENFORCING (`DryRun = false`).
+- Version 0.17.0 (5484aec) was installed on the live server on 2027-01-01 (rocket guard not tried in game yet; scheduled restarts at 10:00 and 22:00 through the AMP webhook now wait up to an hour for an empty server; the chat warnings and the save with players on are not seen yet). `Inactive.Mode` is `List`: it only logs who would be removed. Protection is ENFORCING (`DryRun = false`).
 - To deploy changes, follow "Deploy to the live server" in `CLAUDE.local.md` (only on the server owner's machine).
